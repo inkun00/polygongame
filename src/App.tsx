@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameIcon } from './components/GameIcon';
 import { HallOfFameModal } from './components/HallOfFameModal';
+import { ModeIntroPopup } from './components/ModeIntroPopup';
 import { ParticleCanvas, type ParticleCanvasHandle } from './components/ParticleCanvas';
 import { PolygonQuizMode } from './components/PolygonQuizMode';
 import { RoyalAcidDrain } from './components/RoyalAcidDrain';
@@ -29,6 +30,7 @@ export default function App() {
   const [mistakes, setMistakes] = useState(0);
   const [toast, setToast] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
   const [muted, setMuted] = useState(false);
+  const [introPending, setIntroPending] = useState(false);
 
   // Hall of Fame (Supabase TOP 10) state
   const [hofOpen, setHofOpen] = useState(false);
@@ -136,6 +138,7 @@ export default function App() {
     setClearedTiles(0);
     setScore(0);
     setMistakes(0);
+    setIntroPending(true);
     setPhase('playing');
   };
 
@@ -146,6 +149,7 @@ export default function App() {
     setActiveGame(game);
     setScore(0);
     setMistakes(0);
+    setIntroPending(true);
     setPhase('playing');
   };
 
@@ -294,8 +298,20 @@ export default function App() {
           </div>
         )}
 
+        {/* PLAYING: Start Guide Intro Popup (pauses game until user clicks 작전 시작!) */}
+        {phase === 'playing' && introPending && (
+          <ModeIntroPopup
+            mode={activeGame}
+            onStart={() => setIntroPending(false)}
+            onBack={() => {
+              setIntroPending(false);
+              setPhase('title');
+            }}
+          />
+        )}
+
         {/* PLAYING: Mine Rescue (r2-F3OUbUSc) */}
-        {phase === 'playing' && activeGame === 'mine' && (
+        {phase === 'playing' && !introPending && activeGame === 'mine' && (
           <div className="mine-playing-wrap">
             <RoyalMineBoard
               mode={mode}
@@ -317,7 +333,7 @@ export default function App() {
         )}
 
         {/* PLAYING: Acid Slime Drain (Bp1Q0aoHcmE) */}
-        {phase === 'playing' && activeGame === 'acid' && (
+        {phase === 'playing' && !introPending && activeGame === 'acid' && (
           <div className="mine-playing-wrap">
             <RoyalAcidDrain
               onComplete={handleSubgameComplete}
@@ -333,7 +349,7 @@ export default function App() {
         )}
 
         {/* PLAYING: Monster Hand & Boulder Door (vzHk7GitEOc) */}
-        {phase === 'playing' && activeGame === 'monster' && (
+        {phase === 'playing' && !introPending && activeGame === 'monster' && (
           <div className="mine-playing-wrap">
             <RoyalMonsterDoor
               onComplete={handleSubgameComplete}
@@ -349,7 +365,7 @@ export default function App() {
         )}
 
         {/* PLAYING: Royal Army Battle (New Diagonal-Summon Tug-of-War Mode) */}
-        {phase === 'playing' && activeGame === 'battle' && (
+        {phase === 'playing' && !introPending && activeGame === 'battle' && (
           <div className="mine-playing-wrap">
             {toast && (
               <div className={`fire-toast ${toast.type === 'ok' ? 'is-ok' : 'is-err'}`} role="status">
@@ -365,7 +381,7 @@ export default function App() {
         )}
 
         {/* PLAYING: Pattern Block Castle Wall Rescue (7th Mode!) */}
-        {phase === 'playing' && activeGame === 'pattern' && (
+        {phase === 'playing' && !introPending && activeGame === 'pattern' && (
           <div className="mine-playing-wrap">
             {toast && (
               <div className={`fire-toast pattern-toast ${toast.type === 'ok' ? 'is-ok' : 'is-err'}`} role="status">
@@ -381,7 +397,7 @@ export default function App() {
         )}
 
         {/* PLAYING: Ice Bridge (New Match-Pairs Mode) */}
-        {phase === 'playing' && activeGame === 'ice' && (
+        {phase === 'playing' && !introPending && activeGame === 'ice' && (
           <div className="mine-playing-wrap">
             {toast && (
               <div className={`fire-toast ${toast.type === 'ok' ? 'is-ok' : 'is-err'}`} role="status">
@@ -397,7 +413,7 @@ export default function App() {
         )}
 
         {/* PLAYING: Fire-Shaft Seal Puzzle */}
-        {phase === 'playing' && activeGame === 'quiz' && (
+        {phase === 'playing' && !introPending && activeGame === 'quiz' && (
           <div className="mine-playing-wrap">
             {toast && (
               <div className={`fire-toast ${toast.type === 'ok' ? 'is-ok' : 'is-err'}`} role="status">

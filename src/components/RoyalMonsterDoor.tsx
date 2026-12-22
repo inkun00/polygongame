@@ -524,7 +524,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
   return (
     <div className="door-root">
       <div className="mine-mission-bar">
-        <span className="mine-mission-badge">{mission.badge}</span>
+        <span className="mine-mission-badge">STAGE {mIdx + 1}</span>
         <span className="mine-mission-title">{mission.prompt}</span>
         <span className="mine-mission-count">남음 {remaining}</span>
       </div>

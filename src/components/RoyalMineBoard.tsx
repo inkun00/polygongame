@@ -1131,7 +1131,7 @@ export const RoyalMineBoard: React.FC<RoyalMineBoardProps> = ({
   return (
     <div className="mine-game-root" ref={containerRef}>
       <div className="mine-mission-bar">
-        <span className="mine-mission-badge">{mission.badge}</span>
+        <span className="mine-mission-badge">STAGE {missionIndex + 1}</span>
         <span className="mine-mission-title">{activeRule.title}</span>
         <span className="mine-mission-count">남음 {remainingTargets} · 전체 {totalRemaining}</span>
       </div>

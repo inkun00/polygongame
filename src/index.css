@@ -4769,3 +4769,141 @@ body {
 .pattern-tool-btn {
   min-width: 66px;
 }
+
+
+/* === Mode Start Guide Intro Popup === */
+.mode-intro-backdrop {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 25%, rgba(30, 41, 59, 0.96), rgba(9, 13, 24, 0.98));
+}
+
+.mode-intro-card {
+  width: min(440px, 100%);
+  background: linear-gradient(180deg, #172036 0%, #0f172a 100%);
+  border: 2.5px solid #d4a441;
+  border-radius: 18px;
+  padding: 20px 22px;
+  color: #f8fafc;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(254, 240, 138, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mode-intro-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(212, 164, 65, 0.35);
+}
+
+.mode-intro-eyebrow {
+  display: block;
+  font-family: var(--font-medieval-display);
+  font-size: 11px;
+  font-weight: 800;
+  color: #facc15;
+  letter-spacing: 1px;
+  margin-bottom: 2px;
+}
+
+.mode-intro-header h2 {
+  margin: 0;
+  font-family: var(--font-medieval-display);
+  font-size: 21px;
+  font-weight: 900;
+  color: #fef08a;
+}
+
+.mode-intro-goal {
+  background: rgba(250, 204, 21, 0.12);
+  border: 1.5px solid rgba(250, 204, 21, 0.48);
+  border-radius: 12px;
+  padding: 10px 13px;
+}
+
+.mode-intro-goal strong {
+  display: inline-block;
+  font-family: var(--font-medieval-display);
+  font-size: 12px;
+  color: #fde047;
+  margin-bottom: 4px;
+}
+
+.mode-intro-goal p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.mode-intro-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mode-intro-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  color: #e2e8f0;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.mode-intro-num {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+  border: 1px solid #fef08a;
+  color: #ffffff;
+  font-family: var(--font-medieval-display);
+  font-size: 11.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.mode-intro-warn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(185, 28, 28, 0.24);
+  border: 1px solid rgba(248, 113, 113, 0.48);
+  color: #fecaca;
+  font-size: 12.5px;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.mode-intro-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.mode-intro-start-btn {
+  flex: 1.5;
+  font-size: 15px !important;
+}
+
+.mode-intro-actions .royal-choice-btn {
+  flex: 1;
+}

@@ -496,7 +496,7 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
   return (
     <div className="acid-root">
       <div className="mine-mission-bar">
-        <span className="mine-mission-badge">{mission.badge}</span>
+        <span className="mine-mission-badge">STAGE {mIdx + 1}</span>
         <span className="mine-mission-title">{mission.prompt}</span>
         <span className="mine-mission-count">남음 {remaining}</span>
       </div>
