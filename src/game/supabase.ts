@@ -1,4 +1,13 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import {
+  addDoc,
+  collection,
+  getDocs,
+  getFirestore,
+  query,
+  where,
+  type Firestore,
+} from 'firebase/firestore';
 
 export type HallOfFameMode = 'mine' | 'acid' | 'monster' | 'quiz' | 'ice' | 'pattern' | 'battle';
 
@@ -22,21 +31,28 @@ export const HALL_OF_FAME_MODES: { id: HallOfFameMode; icon: string; label: stri
   { id: 'battle', icon: '⚔️', label: '왕국 대결전' },
 ];
 
-const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '';
-const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
+const firebaseConfig = {
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim() || '',
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim() || '',
+  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined)?.trim() || '',
+  storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined)?.trim() || '',
+  messagingSenderId: (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined)?.trim() || '',
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined)?.trim() || '',
+};
 
-export const isSupabaseConfigured = Boolean(
-  SUPABASE_URL &&
-    SUPABASE_ANON_KEY &&
-    !SUPABASE_URL.includes('YOUR_PROJECT_ID') &&
-    !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY')
-);
+export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
+// Backwards-compatible alias
+export const isSupabaseConfigured = isFirebaseConfigured;
 
-let client: SupabaseClient | null = null;
-if (isSupabaseConfigured) {
-  client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+let app: FirebaseApp | null = null;
+let db: Firestore | null = null;
+
+if (isFirebaseConfigured) {
+  app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+  db = getFirestore(app);
 }
 
+const COLLECTION_NAME = 'polygon_hall_of_fame';
 const LOCAL_STORAGE_KEY = 'royal_polygon_hall_of_fame_v1';
 
 function sortEntries(entries: HallOfFameEntry[]): HallOfFameEntry[] {
@@ -68,28 +84,32 @@ function writeLocalAll(data: Record<string, HallOfFameEntry[]>): void {
 
 export async function fetchTop10(mode: HallOfFameMode): Promise<{
   entries: HallOfFameEntry[];
-  source: 'supabase' | 'local';
+  source: 'firebase' | 'local';
   error?: string;
 }> {
-  if (client) {
+  if (db) {
     try {
-      const { data, error } = await client
-        .from('hall_of_fame')
-        .select('id, mode, nickname, score, mistakes, cleared, created_at')
-        .eq('mode', mode)
-        .order('score', { ascending: false })
-        .order('mistakes', { ascending: true })
-        .order('created_at', { ascending: true })
-        .limit(10);
-
-      if (error) throw error;
-      return { entries: (data as HallOfFameEntry[]) ?? [], source: 'supabase' };
+      const q = query(collection(db, COLLECTION_NAME), where('mode', '==', mode));
+      const snap = await getDocs(q);
+      const rows: HallOfFameEntry[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          mode: (data.mode as HallOfFameMode) ?? mode,
+          nickname: String(data.nickname ?? '용사'),
+          score: Number(data.score ?? 0),
+          mistakes: Number(data.mistakes ?? 0),
+          cleared: Boolean(data.cleared),
+          created_at: String(data.created_at ?? new Date().toISOString()),
+        };
+      });
+      return { entries: sortEntries(rows).slice(0, 10), source: 'firebase' };
     } catch (err) {
       const local = sortEntries(readLocalAll()[mode] ?? []).slice(0, 10);
       return {
         entries: local,
         source: 'local',
-        error: err instanceof Error ? err.message : 'Supabase 조회 실패',
+        error: err instanceof Error ? err.message : 'Firebase 조회 실패',
       };
     }
   }
@@ -106,7 +126,7 @@ export async function checkTop10Qualification(
   qualifies: boolean;
   predictedRank: number;
   entries: HallOfFameEntry[];
-  source: 'supabase' | 'local';
+  source: 'firebase' | 'local';
 }> {
   const { entries, source } = await fetchTop10(mode);
   if (score <= 0) {
@@ -134,40 +154,44 @@ export async function submitHallOfFameEntry(params: {
 }): Promise<{
   saved: HallOfFameEntry;
   top10: HallOfFameEntry[];
-  source: 'supabase' | 'local';
+  source: 'firebase' | 'local';
   error?: string;
 }> {
   const cleanNick = params.nickname.trim().slice(0, 16) || '용사';
   const safeScore = Math.max(0, Math.round(params.score));
   const safeMistakes = Math.max(0, Math.round(params.mistakes));
+  const createdAt = new Date().toISOString();
 
-  if (client) {
+  if (db) {
     try {
-      const { data, error } = await client
-        .from('hall_of_fame')
-        .insert({
-          mode: params.mode,
-          nickname: cleanNick,
-          score: safeScore,
-          mistakes: safeMistakes,
-          cleared: params.cleared,
-        })
-        .select('id, mode, nickname, score, mistakes, cleared, created_at')
-        .single();
-
-      if (error) throw error;
+      const docRef = await addDoc(collection(db, COLLECTION_NAME), {
+        mode: params.mode,
+        nickname: cleanNick,
+        score: safeScore,
+        mistakes: safeMistakes,
+        cleared: Boolean(params.cleared),
+        created_at: createdAt,
+      });
+      const saved: HallOfFameEntry = {
+        id: docRef.id,
+        mode: params.mode,
+        nickname: cleanNick,
+        score: safeScore,
+        mistakes: safeMistakes,
+        cleared: Boolean(params.cleared),
+        created_at: createdAt,
+      };
       const { entries } = await fetchTop10(params.mode);
-      return { saved: data as HallOfFameEntry, top10: entries, source: 'supabase' };
+      return { saved, top10: entries, source: 'firebase' };
     } catch (err) {
-      // Fall back to local storage so the player never loses their Top 10 entry
       const localEntry: HallOfFameEntry = {
         id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         mode: params.mode,
         nickname: cleanNick,
         score: safeScore,
         mistakes: safeMistakes,
-        cleared: params.cleared,
-        created_at: new Date().toISOString(),
+        cleared: Boolean(params.cleared),
+        created_at: createdAt,
       };
       const all = readLocalAll();
       const updated = sortEntries([...(all[params.mode] ?? []), localEntry]).slice(0, 10);
@@ -177,7 +201,7 @@ export async function submitHallOfFameEntry(params: {
         saved: localEntry,
         top10: updated,
         source: 'local',
-        error: err instanceof Error ? err.message : 'Supabase 저장 실패 (로컬에 임시 저장됨)',
+        error: err instanceof Error ? err.message : 'Firebase 저장 실패 (로컬에 임시 저장됨)',
       };
     }
   }
@@ -188,8 +212,8 @@ export async function submitHallOfFameEntry(params: {
     nickname: cleanNick,
     score: safeScore,
     mistakes: safeMistakes,
-    cleared: params.cleared,
-    created_at: new Date().toISOString(),
+    cleared: Boolean(params.cleared),
+    created_at: createdAt,
   };
   const all = readLocalAll();
   const updated = sortEntries([...(all[params.mode] ?? []), localEntry]).slice(0, 10);

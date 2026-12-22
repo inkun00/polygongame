@@ -5,6 +5,7 @@ import { BLOCK_META } from '../game/puzzles';
 import type { BlockType } from '../game/types';
 import { WebGLStagePresenter } from '../game/webglRenderer';
 import { ComboHitOverlay } from './ComboHitOverlay';
+import { GameIcon } from './GameIcon';
 import { KingSprite } from './KingSprite';
 
 interface UnitCell {
@@ -364,6 +365,9 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
     const webgl = new WebGLStagePresenter(canvas, CANVAS_W, CANVAS_H, 'door', dpr);
     const ctx = webgl.drawCtx;
 
+    const ramImg = new Image();
+    ramImg.src = '/assets/siege-ram-pillar.png';
+
     let rafId = 0;
     let last = performance.now();
     let uiTick = 0;
@@ -385,27 +389,58 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
 
       ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
-      const ramX = CANVAS_W - 18 - (threatRef.current / 100) * 195;
-      const swing = Math.sin(timeSec * 4.5) * 6;
+      // Huge Medieval Iron-Clad Siege Ram Pillar swinging from ceiling chains toward the King!
+      const ramX = CANVAS_W - 24 - (threatRef.current / 100) * 195;
+      const swingX = Math.sin(timeSec * 4.2) * 7;
+      const swingY = Math.abs(Math.cos(timeSec * 4.2)) * 2.5;
+      const ramW = 285;
+      const ramH = ramImg.complete && ramImg.naturalWidth > 0
+        ? ramW * (ramImg.naturalHeight / ramImg.naturalWidth)
+        : 98;
+      const ramCenterY = 124 + swingY;
+
+      // Twin forged iron ceiling chains attached to the pillar's two suspension rings
+      const ring1X = ramX + swingX + ramW * 0.45;
+      const ring2X = ramX + swingX + ramW * 0.78;
+      const ringY = ramCenterY - ramH * 0.31;
       ctx.save();
-      ctx.translate(ramX + swing, 128);
-      const logGrad = ctx.createLinearGradient(0, -18, 0, 18);
-      logGrad.addColorStop(0, '#a16207');
-      logGrad.addColorStop(0.5, '#713f12');
-      logGrad.addColorStop(1, '#422006');
-      ctx.fillStyle = logGrad;
-      ctx.fillRect(0, -16, 220, 32);
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(0, -16, 220, 32);
-      ctx.fillStyle = '#64748b';
-      ctx.beginPath();
-      ctx.moveTo(0, -22);
-      ctx.lineTo(-26, 0);
-      ctx.lineTo(0, 22);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      for (const rx of [ring1X, ring2X]) {
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(rx + swingX * 0.35, 0);
+        ctx.lineTo(rx, ringY);
+        ctx.stroke();
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.moveTo(rx + swingX * 0.35, 0);
+        ctx.lineTo(rx, ringY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Menacing crimson heat glow when close to the King
+      if (threatRef.current > 55) {
+        const intensity = (threatRef.current - 55) / 45;
+        const glow = ctx.createRadialGradient(ramX + swingX + 20, ramCenterY, 6, ramX + swingX + 20, ramCenterY, 64);
+        glow.addColorStop(0, `rgba(239, 68, 68, ${(0.45 * intensity).toFixed(2)})`);
+        glow.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(ramX + swingX + 20, ramCenterY, 64, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (ramImg.complete && ramImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 8;
+        ctx.drawImage(ramImg, ramX + swingX, ramCenterY - ramH * 0.5, ramW, ramH);
+        ctx.restore();
+      }
       ctx.restore();
 
       const nextSparks: Spark[] = [];
@@ -562,7 +597,7 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
       <div className="mine-mission-bar">
         <span className="mine-mission-badge">STAGE {stageIdx + 1}</span>
         <span className="mine-mission-title">{stage.title}</span>
-        <span className="mine-mission-count">⭐ {score}</span>
+        <span className="mine-mission-count"><GameIcon name="star" size={16} /> {score}</span>
       </div>
 
       {/* Top Royal Siege Wall Chamber (WebGL2) */}
