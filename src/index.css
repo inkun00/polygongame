@@ -4718,3 +4718,24 @@ body {
 .battle-quiz-chip:active {
   transform: translateY(2px);
 }
+
+
+/* Clean Title Menu Buttons (No Cluttered Subtitles) */
+.mode-btn.is-clean-menu {
+  padding: 15px 12px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: 58px;
+}
+
+.mode-btn.is-clean-menu strong {
+  font-size: 16px;
+}
+
+.pattern-palette-bar {
+  flex-wrap: wrap;
+}
+
+.pattern-tool-btn {
+  min-width: 66px;
+}

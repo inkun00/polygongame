@@ -244,14 +244,11 @@ export default function App() {
             </div>
             <div className="mine-title-body">
               <h1 className="game-title">다각형 왕국 구출작전</h1>
-              <p className="game-subtitle">
-                영상 속 3가지 구출 게임 + <strong>단원평가 퀴즈</strong>
-              </p>
 
               <div className="mode-cards">
                 <div className="mode-group-box">
                   <div className="mode-group-title">
-                    <GameIcon name="mine" size={18} /> 광산 드릴 구출 (무한 스테이지 · 물리 다각형 구출)
+                    <GameIcon name="mine" size={18} /> 광산 드릴 구출
                   </div>
                   <div className="mode-row-3">
                     <button type="button" className="mini-mode-btn is-blue" onClick={() => startMine('basic')}>
@@ -267,41 +264,29 @@ export default function App() {
                 </div>
 
                 <div className="mode-row-2">
-                  <button type="button" className="mode-btn mode-acid" onClick={() => startSubgame('acid')}>
-                    <span className="mode-tag">무한 · 물리 액체</span>
-                    <strong><GameIcon name="acid" size={20} /> 슬라임 배수</strong>
-                    <small>초록 산성액 빼내기</small>
+                  <button type="button" className="mode-btn mode-acid is-clean-menu" onClick={() => startSubgame('acid')}>
+                    <strong><GameIcon name="acid" size={24} /> 슬라임 배수</strong>
                   </button>
-                  <button type="button" className="mode-btn mode-monster" onClick={() => startSubgame('monster')}>
-                    <span className="mode-tag">무한 · 괴물 손</span>
-                    <strong><GameIcon name="monster" size={20} /> 문지기 구출</strong>
-                    <small>돌벽·괴물 손 막기</small>
+                  <button type="button" className="mode-btn mode-monster is-clean-menu" onClick={() => startSubgame('monster')}>
+                    <strong><GameIcon name="monster" size={24} /> 문지기 구출</strong>
                   </button>
                 </div>
 
                 <div className="mode-row-2">
-                  <button type="button" className="mode-btn mode-quiz" onClick={() => startSubgame('quiz')}>
-                    <span className="mode-tag">무한 · 10개 봉인</span>
-                    <strong><GameIcon name="quiz" size={20} /> 불길의 성문</strong>
-                    <small>단원평가 글자 퍼즐</small>
+                  <button type="button" className="mode-btn mode-quiz is-clean-menu" onClick={() => startSubgame('quiz')}>
+                    <strong><GameIcon name="quiz" size={24} /> 불길의 성문</strong>
                   </button>
-                  <button type="button" className="mode-btn mode-ice" onClick={() => startSubgame('ice')}>
-                    <span className="mode-tag">무한 · 짝 맞추기</span>
-                    <strong><GameIcon name="ice" size={20} /> 얼음 다리</strong>
-                    <small>다각형 성질 매칭</small>
+                  <button type="button" className="mode-btn mode-ice is-clean-menu" onClick={() => startSubgame('ice')}>
+                    <strong><GameIcon name="ice" size={24} /> 얼음 다리</strong>
                   </button>
                 </div>
 
                 <div className="mode-row-2">
-                  <button type="button" className="mode-btn mode-battle" onClick={() => startSubgame('battle')}>
-                    <span className="mode-tag">무한 · 1:1 P2P</span>
-                    <strong><GameIcon name="battle" size={20} /> 왕국 대결전</strong>
-                    <small>대각선·단답 4병과 전쟁</small>
+                  <button type="button" className="mode-btn mode-battle is-clean-menu" onClick={() => startSubgame('battle')}>
+                    <strong><GameIcon name="battle" size={24} /> 왕국 대결전</strong>
                   </button>
-                  <button type="button" className="mode-btn mode-pattern" onClick={() => startSubgame('pattern')}>
-                    <span className="mode-tag">무한 · 모양 조각</span>
-                    <strong><GameIcon name="pattern" size={20} /> 모양 조각 성벽</strong>
-                    <small>다각형 빈틈없이 채우기</small>
+                  <button type="button" className="mode-btn mode-pattern is-clean-menu" onClick={() => startSubgame('pattern')}>
+                    <strong><GameIcon name="pattern" size={24} /> 모양 조각 성벽</strong>
                   </button>
                 </div>
 

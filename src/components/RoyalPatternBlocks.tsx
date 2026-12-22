@@ -1,12 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sound } from '../game/audio';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
-import { BLOCK_META } from '../game/puzzles';
-import type { BlockType } from '../game/types';
 import { WebGLStagePresenter } from '../game/webglRenderer';
 import { ComboHitOverlay } from './ComboHitOverlay';
 import { GameIcon } from './GameIcon';
 import { KingSprite } from './KingSprite';
+
+type PatternPieceType =
+  | 'triangle'
+  | 'parallelogram'
+  | 'trapezoid'
+  | 'bigTriangle'
+  | 'longPara'
+  | 'wideTrapezoid'
+  | 'hex';
+
+const PIECE_META: Record<PatternPieceType, { label: string; color: string; stroke: string; cells: number }> = {
+  triangle: { label: '정삼각형', color: '#22c55e', stroke: '#bbf7d0', cells: 1 },
+  parallelogram: { label: '평행사변형', color: '#3b82f6', stroke: '#bfdbfe', cells: 2 },
+  trapezoid: { label: '사다리꼴', color: '#ec4899', stroke: '#fbcfe8', cells: 3 },
+  bigTriangle: { label: '큰 삼각형', color: '#14b8a6', stroke: '#99f6e4', cells: 4 },
+  longPara: { label: '긴 평행사변형', color: '#f97316', stroke: '#fed7aa', cells: 4 },
+  wideTrapezoid: { label: '긴 사다리꼴', color: '#a855f7', stroke: '#e9d5ff', cells: 5 },
+  hex: { label: '정육각형', color: '#eab308', stroke: '#fef08a', cells: 6 },
+};
 
 interface UnitCell {
   id: string;
@@ -17,7 +34,7 @@ interface UnitCell {
 
 interface PlacedPiece {
   uid: number;
-  type: BlockType;
+  type: PatternPieceType;
   cx: number;
   cy: number;
   rotation: number;
@@ -32,12 +49,11 @@ interface ValidPlacement {
 
 interface PatternStageDef {
   id: string;
-  badge: string;
   title: string;
   hint: string;
   viewBox: string;
   outlinePoints: string;
-  palette: BlockType[];
+  palette: PatternPieceType[];
   cells: UnitCell[];
 }
 
@@ -56,11 +72,17 @@ const H = Math.sqrt(3) / 2;
 const S = 34;
 const TH = S * H; // 29.44486...
 
-function getBlockPoly(type: BlockType): string {
+function getBlockPoly(type: PatternPieceType): string {
   const h = TH;
   switch (type) {
     case 'hex':
       return `${-S},0 ${-S / 2},${-h} ${S / 2},${-h} ${S},0 ${S / 2},${h} ${-S / 2},${h}`;
+    case 'wideTrapezoid':
+      return `${-S * 1.5},${h / 2} ${-S},${-h / 2} ${S},${-h / 2} ${S * 1.5},${h / 2}`;
+    case 'longPara':
+      return `${-S * 1.25},${h / 2} ${-S * 0.75},${-h / 2} ${S * 1.25},${-h / 2} ${S * 0.75},${h / 2}`;
+    case 'bigTriangle':
+      return `0,${(-4 * h) / 3} ${S},${(2 * h) / 3} ${-S},${(2 * h) / 3}`;
     case 'trapezoid':
       return `${-S},${h / 2} ${-S / 2},${-h / 2} ${S / 2},${-h / 2} ${S},${h / 2}`;
     case 'parallelogram':
@@ -70,8 +92,8 @@ function getBlockPoly(type: BlockType): string {
   }
 }
 
-// Local unit-triangle decomposition of each pattern block at rotation 0°
-const LOCAL_SUB_CELLS: Record<BlockType, Array<{ dx: number; dy: number; up: boolean }>> = {
+// Local unit-triangle decomposition of all 7 pattern block types at rotation 0°
+const LOCAL_SUB_CELLS: Record<PatternPieceType, Array<{ dx: number; dy: number; up: boolean }>> = {
   triangle: [{ dx: 0, dy: 0, up: true }],
   parallelogram: [
     { dx: -S * 0.25, dy: TH / 6, up: true },
@@ -81,6 +103,25 @@ const LOCAL_SUB_CELLS: Record<BlockType, Array<{ dx: number; dy: number; up: boo
     { dx: -S * 0.5, dy: TH / 6, up: true },
     { dx: 0, dy: -TH / 6, up: false },
     { dx: S * 0.5, dy: TH / 6, up: true },
+  ],
+  bigTriangle: [
+    { dx: 0, dy: (-2 * TH) / 3, up: true },
+    { dx: -S * 0.5, dy: TH / 3, up: true },
+    { dx: 0, dy: 0, up: false },
+    { dx: S * 0.5, dy: TH / 3, up: true },
+  ],
+  longPara: [
+    { dx: -S * 0.75, dy: TH / 6, up: true },
+    { dx: -S * 0.25, dy: -TH / 6, up: false },
+    { dx: S * 0.25, dy: TH / 6, up: true },
+    { dx: S * 0.75, dy: -TH / 6, up: false },
+  ],
+  wideTrapezoid: [
+    { dx: -S, dy: TH / 6, up: true },
+    { dx: -S * 0.5, dy: -TH / 6, up: false },
+    { dx: 0, dy: TH / 6, up: true },
+    { dx: S * 0.5, dy: -TH / 6, up: false },
+    { dx: S, dy: TH / 6, up: true },
   ],
   hex: [
     { dx: -S * 0.5, dy: -TH / 3, up: true },
@@ -92,7 +133,7 @@ const LOCAL_SUB_CELLS: Record<BlockType, Array<{ dx: number; dy: number; up: boo
   ],
 };
 
-function getRotatedSubCells(type: BlockType, rotDeg: number): Array<{ dx: number; dy: number; up: boolean }> {
+function getRotatedSubCells(type: PatternPieceType, rotDeg: number): Array<{ dx: number; dy: number; up: boolean }> {
   const steps = ((Math.round(rotDeg / 60) % 6) + 6) % 6;
   const rad = (steps * 60 * Math.PI) / 180;
   const c = Math.cos(rad);
@@ -106,7 +147,7 @@ function getRotatedSubCells(type: BlockType, rotDeg: number): Array<{ dx: number
 }
 
 function findAllValidPlacements(
-  type: BlockType,
+  type: PatternPieceType,
   rotDeg: number,
   cells: UnitCell[],
   occupied: Set<string>
@@ -143,122 +184,349 @@ function findAllValidPlacements(
   return results;
 }
 
-// Unit-triangle lattice cell builders
-const upCell = (id: string, cx: number, baseY: number): UnitCell => ({
-  id,
-  cx,
-  cy: baseY - TH / 3,
-  up: true,
-});
-const dnCell = (id: string, cx: number, topY: number): UnitCell => ({
-  id,
-  cx,
-  cy: topY + TH / 3,
-  up: false,
-});
+// Exact triangular-lattice cell geometry & automatic outer-boundary extractor!
+type LatticeCoord = [number, number, boolean];
 
-// 5 Free-Form Area-Fill Stages (ANY valid combination of pieces that fills 100% of the area succeeds!)
-const PATTERN_STAGES: PatternStageDef[] = [
-  {
-    id: 'pb-1',
-    badge: 'STAGE 1 / 5',
-    title: '자유롭게 정육각형 면적 채우기!',
-    hint: '사다리꼴 2개, 평행사변형 3개, 삼각형 6개 등 자유롭게 채워 보세요.',
-    viewBox: '40 24 160 110',
-    outlinePoints: `103,${(78 - TH).toFixed(2)} 137,${(78 - TH).toFixed(2)} 154,78 137,${(78 + TH).toFixed(2)} 103,${(78 + TH).toFixed(2)} 86,78`,
-    palette: ['trapezoid', 'parallelogram', 'triangle'],
-    cells: [
-      upCell('h1', 103, 78),
-      dnCell('h2', 120, 78 - TH),
-      upCell('h3', 137, 78),
-      dnCell('h4', 103, 78),
-      upCell('h5', 120, 78 + TH),
-      dnCell('h6', 137, 78),
-    ],
-  },
-  {
-    id: 'pb-2',
-    badge: 'STAGE 2 / 5',
-    title: '자유롭게 평행사변형 면적 채우기!',
-    hint: '조각을 🔄 회전해 빈틈없이 채우세요! (놓은 조각을 누르면 취소)',
-    viewBox: '36 28 168 106',
-    outlinePoints: `91,48 159,48 125,${(48 + 2 * TH).toFixed(2)} 57,${(48 + 2 * TH).toFixed(2)}`,
-    palette: ['trapezoid', 'parallelogram', 'triangle'],
-    cells: [
-      // Top band (4 unit triangles)
-      upCell('p1', 91, 48 + TH),
-      dnCell('p2', 108, 48),
-      upCell('p3', 125, 48 + TH),
-      dnCell('p4', 142, 48),
-      // Bottom band (4 unit triangles)
-      upCell('p5', 74, 48 + 2 * TH),
-      dnCell('p6', 91, 48 + TH),
-      upCell('p7', 108, 48 + 2 * TH),
-      dnCell('p8', 125, 48 + TH),
-    ],
-  },
-  {
-    id: 'pb-3',
-    badge: 'STAGE 3 / 5',
-    title: '자유롭게 조각을 조합해 오각형 면적 채우기!',
-    hint: '어떤 조합이든 오각형 면적(7칸)을 겹치지 않게 딱 채우면 성공이에요!',
-    viewBox: '40 20 160 116',
-    outlinePoints: `103,32 137,32 154,${(32 + TH).toFixed(2)} 120,${(32 + 3 * TH).toFixed(2)} 86,${(32 + TH).toFixed(2)}`,
-    palette: ['trapezoid', 'parallelogram', 'triangle'],
-    cells: [
-      upCell('o1', 103, 32 + TH),
-      dnCell('o2', 120, 32),
-      upCell('o3', 137, 32 + TH),
-      dnCell('o4', 103, 32 + TH),
-      upCell('o5', 120, 32 + 2 * TH),
-      dnCell('o6', 137, 32 + TH),
-      dnCell('o7', 120, 32 + 2 * TH),
-    ],
-  },
-  {
-    id: 'pb-4',
-    badge: 'STAGE 4 / 5',
-    title: '자유롭게 성벽 탑 면적(10칸) 채우기!',
-    hint: '사다리꼴·평행사변형·삼각형·정육각형을 자유롭게 조합해 채워 보세요!',
-    viewBox: '34 28 172 106',
-    outlinePoints: `69,48 171,48 154,${(48 + TH).toFixed(2)} 171,${(48 + 2 * TH).toFixed(2)} 69,${(48 + 2 * TH).toFixed(2)} 86,${(48 + TH).toFixed(2)}`,
-    palette: ['hex', 'trapezoid', 'parallelogram', 'triangle'],
-    cells: [
-      // Top band (5 unit triangles)
-      dnCell('t1', 86, 48),
-      upCell('t2', 103, 48 + TH),
-      dnCell('t3', 120, 48),
-      upCell('t4', 137, 48 + TH),
-      dnCell('t5', 154, 48),
-      // Bottom band (5 unit triangles)
-      upCell('t6', 86, 48 + 2 * TH),
-      dnCell('t7', 103, 48 + TH),
-      upCell('t8', 120, 48 + 2 * TH),
-      dnCell('t9', 137, 48 + TH),
-      upCell('t10', 154, 48 + 2 * TH),
-    ],
-  },
-  {
-    id: 'pb-5',
-    badge: 'STAGE 5 / 5',
-    title: '최종! 큰 정삼각형 면적(9칸) 자유롭게 채우기!',
-    hint: '정삼각형·사다리꼴·평행사변형을 자유롭게 조합해 큰 삼각형을 빈틈없이 채우세요!',
-    viewBox: '36 16 168 118',
-    outlinePoints: `120,26 171,${(26 + 3 * TH).toFixed(2)} 69,${(26 + 3 * TH).toFixed(2)}`,
-    palette: ['trapezoid', 'parallelogram', 'triangle'],
-    cells: [
-      upCell('b1', 120, 26 + TH),
-      upCell('b2', 103, 26 + 2 * TH),
-      dnCell('b3', 120, 26 + TH),
-      upCell('b4', 137, 26 + 2 * TH),
-      upCell('b5', 86, 26 + 3 * TH),
-      dnCell('b6', 103, 26 + 2 * TH),
-      upCell('b7', 120, 26 + 3 * TH),
-      dnCell('b8', 137, 26 + 2 * TH),
-      upCell('b9', 154, 26 + 3 * TH),
-    ],
-  },
+function latPt(r: number, c: number): [number, number] {
+  return [(c + r * 0.5) * S, r * TH];
+}
+
+function triVerts(r: number, c: number, up: boolean): [[number, number], [number, number], [number, number]] {
+  if (up) {
+    return [
+      [r, c + 1],
+      [r + 1, c + 1],
+      [r + 1, c],
+    ];
+  }
+  return [
+    [r, c],
+    [r, c + 1],
+    [r + 1, c],
+  ];
+}
+
+function buildLatticeStage(
+  id: string,
+  title: string,
+  hint: string,
+  palette: PatternPieceType[],
+  rawCoords: LatticeCoord[]
+): PatternStageDef {
+  const seen = new Set<string>();
+  const coords: LatticeCoord[] = [];
+  for (const co of rawCoords) {
+    const k = `${co[0]},${co[1]},${co[2] ? 1 : 0}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      coords.push(co);
+    }
+  }
+
+  const edgeMap = new Map<string, { from: [number, number]; to: [number, number] }>();
+  const cells: UnitCell[] = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  coords.forEach(([r, c, up], idx) => {
+    const vs = triVerts(r, c, up);
+    const pts = vs.map(([vr, vc]) => latPt(vr, vc));
+    let cx = 0;
+    let cy = 0;
+    for (const [px, py] of pts) {
+      cx += px;
+      cy += py;
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    }
+    cells.push({ id: `${id}-c${idx}`, cx: cx / 3, cy: cy / 3, up });
+
+    for (let e = 0; e < 3; e++) {
+      const a = vs[e];
+      const b = vs[(e + 1) % 3];
+      const revKey = `${b[0]},${b[1]}->${a[0]},${a[1]}`;
+      if (edgeMap.has(revKey)) {
+        edgeMap.delete(revKey);
+      } else {
+        edgeMap.set(`${a[0]},${a[1]}->${b[0]},${b[1]}`, { from: a, to: b });
+      }
+    }
+  });
+
+  const nextByFrom = new Map<string, [number, number][]>();
+  for (const { from, to } of edgeMap.values()) {
+    const fk = `${from[0]},${from[1]}`;
+    const arr = nextByFrom.get(fk) ?? [];
+    arr.push(to);
+    nextByFrom.set(fk, arr);
+  }
+
+  const startEdge = edgeMap.values().next().value;
+  const loopPts: [number, number][] = [];
+  if (startEdge) {
+    let cur = startEdge.from;
+    const startKey = `${cur[0]},${cur[1]}`;
+    const used = new Set<string>();
+    for (let guard = 0; guard < 120; guard++) {
+      loopPts.push(latPt(cur[0], cur[1]));
+      const fk = `${cur[0]},${cur[1]}`;
+      const cands = nextByFrom.get(fk) ?? [];
+      const next = cands.find((t) => !used.has(`${fk}->${t[0]},${t[1]}`));
+      if (!next) break;
+      used.add(`${fk}->${next[0]},${next[1]}`);
+      cur = next;
+      if (`${cur[0]},${cur[1]}` === startKey) break;
+    }
+  }
+
+  const padX = Math.max(24, (maxX - minX) * 0.18);
+  const padY = Math.max(18, (maxY - minY) * 0.2);
+  const vw = maxX - minX + padX * 2;
+  const vh = maxY - minY + padY * 2;
+  const targetW = Math.max(vw, vh * 1.48);
+  const vx = minX - (targetW - (maxX - minX)) / 2;
+  const vy = minY - padY;
+
+  return {
+    id,
+    title,
+    hint,
+    viewBox: `${vx.toFixed(1)} ${vy.toFixed(1)} ${targetW.toFixed(1)} ${vh.toFixed(1)}`,
+    outlinePoints: loopPts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' '),
+    palette,
+    cells,
+  };
+}
+
+function paraCoords(rows: number, cols: number): LatticeCoord[] {
+  const out: LatticeCoord[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      out.push([r, c, true], [r, c + 1, false]);
+    }
+  }
+  return out;
+}
+
+function bigTriCoords(sideN: number): LatticeCoord[] {
+  const out: LatticeCoord[] = [];
+  for (let r = 0; r < sideN; r++) {
+    for (let k = 0; k <= r; k++) {
+      out.push([r, -r + k, true]);
+      if (k < r) out.push([r, -r + k + 1, false]);
+    }
+  }
+  return out;
+}
+
+function hexCoords(radius: number): LatticeCoord[] {
+  const out: LatticeCoord[] = [];
+  // Top half (r = 0 .. radius-1): (radius + 1 + r) up triangles + (radius + r) down triangles
+  for (let r = 0; r < radius; r++) {
+    const upCount = radius + 1 + r;
+    const cStart = -r;
+    for (let k = 0; k < upCount; k++) {
+      out.push([r, cStart + k, true]);
+      if (k < upCount - 1) out.push([r, cStart + k + 1, false]);
+    }
+  }
+  // Bottom half (i = 0 .. radius-1, r = radius + i): (2*radius - i) down triangles + (2*radius - 1 - i) up triangles
+  for (let i = 0; i < radius; i++) {
+    const r = radius + i;
+    const dnCount = 2 * radius - i;
+    const cStart = -radius + 1;
+    for (let k = 0; k < dnCount; k++) {
+      out.push([r, cStart + k, false]);
+      if (k < dnCount - 1) out.push([r, cStart + k, true]);
+    }
+  }
+  return out;
+}
+
+function trapCoords(topW: number, hRows: number): LatticeCoord[] {
+  const out: LatticeCoord[] = [];
+  for (let r = 0; r < hRows; r++) {
+    const upCount = topW + 1 + r;
+    const cStart = -r;
+    for (let k = 0; k < upCount; k++) {
+      out.push([r, cStart + k, true]);
+      if (k < upCount - 1) out.push([r, cStart + k + 1, false]);
+    }
+  }
+  return out;
+}
+
+const ALL_7_PIECES: PatternPieceType[] = [
+  'hex',
+  'wideTrapezoid',
+  'longPara',
+  'bigTriangle',
+  'trapezoid',
+  'parallelogram',
+  'triangle',
 ];
+
+// 16 Escalating Hand-Crafted Polygon Stages (6 cells -> 24 cells) using 7 polygon block types!
+const HANDCRAFTED_STAGES: PatternStageDef[] = [
+  buildLatticeStage(
+    'pb-1',
+    '정육각형 성벽(6칸) 채우기!',
+    '사다리꼴 2개, 평행사변형 3개, 삼각형 6개 등 자유롭게 채워 보세요.',
+    ['trapezoid', 'parallelogram', 'triangle'],
+    hexCoords(1)
+  ),
+  buildLatticeStage(
+    'pb-2',
+    '오각형 방패(7칸) 채우기!',
+    '조각을 회전해 오각형 방패 면적을 빈틈없이 채워 보세요!',
+    ['trapezoid', 'parallelogram', 'triangle'],
+    [...hexCoords(1), [2, 0, false]]
+  ),
+  buildLatticeStage(
+    'pb-3',
+    '평행사변형 성문(8칸) 채우기!',
+    '긴 평행사변형(4칸)·사다리꼴(3칸)·삼각형(1칸)을 자유롭게 조합하세요!',
+    ['longPara', 'trapezoid', 'parallelogram', 'triangle'],
+    paraCoords(2, 2)
+  ),
+  buildLatticeStage(
+    'pb-4',
+    '큰 정삼각형 성벽(9칸) 채우기!',
+    '큰 삼각형(4칸)·긴 사다리꼴(5칸)을 회전해 맞춰 보세요!',
+    ['wideTrapezoid', 'bigTriangle', 'trapezoid', 'parallelogram', 'triangle'],
+    bigTriCoords(3)
+  ),
+  buildLatticeStage(
+    'pb-5',
+    '쌍둥이 성벽 탑(10칸) 채우기!',
+    '정육각형(6칸)·긴 평행사변형(4칸) 등 다양한 다각형을 활용하세요!',
+    ['hex', 'longPara', 'trapezoid', 'parallelogram', 'triangle'],
+    [
+      [0, 0, false], [0, 0, true], [0, 1, false], [0, 1, true], [0, 2, false],
+      [1, -1, true], [1, 0, false], [1, 0, true], [1, 1, false], [1, 1, true],
+    ]
+  ),
+  buildLatticeStage(
+    'pb-6',
+    '넓은 사다리꼴 성문(12칸) 채우기!',
+    '긴 사다리꼴(5칸)·큰 삼각형(4칸)·사다리꼴(3칸) 조합을 시험해 보세요!',
+    ['wideTrapezoid', 'bigTriangle', 'trapezoid', 'parallelogram', 'triangle'],
+    trapCoords(2, 2)
+  ),
+  buildLatticeStage(
+    'pb-7',
+    '쌍둥이 정육각형(12칸) 채우기!',
+    '정육각형 2개 또는 여러 조각을 자유롭게 회전해 빈틈없이 채우세요!',
+    ['hex', 'wideTrapezoid', 'longPara', 'trapezoid', 'parallelogram', 'triangle'],
+    [...hexCoords(1), ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r, c + 2, u])]
+  ),
+  buildLatticeStage(
+    'pb-8',
+    '대형 평행사변형 성벽(12칸) 채우기!',
+    '긴 평행사변형(4칸) 3개나 다양한 조각으로 채워 보세요!',
+    ['longPara', 'wideTrapezoid', 'trapezoid', 'parallelogram', 'triangle'],
+    paraCoords(2, 3)
+  ),
+  buildLatticeStage(
+    'pb-9',
+    '왕관 다각형 성채(13칸) 채우기!',
+    '정육각형·큰 삼각형·사다리꼴을 조합해 왕관 성채를 완성하세요!',
+    ['hex', 'bigTriangle', 'trapezoid', 'parallelogram', 'triangle'],
+    [
+      ...hexCoords(1),
+      [0, 2, true], [0, 3, false], [0, 3, true],
+      [1, 1, false], [1, 1, true], [1, 2, false],
+      [0, 1, false],
+    ]
+  ),
+  buildLatticeStage(
+    'pb-10',
+    '다이아몬드 요새(14칸) 채우기!',
+    '7종 다각형 중 원하는 조각을 회전해 14칸을 정확히 채워 보세요!',
+    ALL_7_PIECES,
+    [
+      [0, 0, true], [0, 1, false], [0, 1, true], [0, 2, false], [0, 2, true],
+      [1, -1, true], [1, 0, false], [1, 0, true], [1, 1, false], [1, 1, true], [1, 2, false],
+      [2, -1, false], [2, -1, true], [2, 0, false],
+    ]
+  ),
+  buildLatticeStage(
+    'pb-11',
+    '별빛 사다리꼴 탑(15칸) 채우기!',
+    '긴 사다리꼴(5칸)과 큰 삼각형(4칸)을 활용하면 빠르게 채울 수 있어요!',
+    ALL_7_PIECES,
+    trapCoords(1, 3)
+  ),
+  buildLatticeStage(
+    'pb-12',
+    '거대 정삼각형 성벽(16칸) 채우기!',
+    '큰 삼각형(4칸) 4개나 7종 다각형 조합으로 거대 삼각형을 완성하세요!',
+    ALL_7_PIECES,
+    bigTriCoords(4)
+  ),
+  buildLatticeStage(
+    'pb-13',
+    '거대 평행사변형 요새(16칸) 채우기!',
+    '긴 평행사변형·정육각형·긴 사다리꼴로 16칸 성벽을 세우세요!',
+    ALL_7_PIECES,
+    paraCoords(2, 4)
+  ),
+  buildLatticeStage(
+    'pb-14',
+    '삼중 육각 방벽(18칸) 채우기!',
+    '세 개의 육각형이 이어진 18칸 성벽을 7종 다각형으로 채워 보세요!',
+    ALL_7_PIECES,
+    [
+      ...hexCoords(1),
+      ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r, c + 2, u]),
+      ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r + 2, c, u]),
+    ]
+  ),
+  buildLatticeStage(
+    'pb-15',
+    '황금 대평행사변형(18칸) 채우기!',
+    '넓은 18칸 성벽을 큰 조각과 작은 조각을 섞어 빠르게 채우세요!',
+    ALL_7_PIECES,
+    paraCoords(3, 3)
+  ),
+  buildLatticeStage(
+    'pb-16',
+    '대육각형 왕성(24칸) 채우기!',
+    '거대한 24칸 정육각형 왕성을 7종 다각형으로 빈틈없이 완성하세요!',
+    ALL_7_PIECES,
+    hexCoords(2)
+  ),
+];
+
+function getStageForIndex(stageIdx: number): PatternStageDef {
+  if (stageIdx < HANDCRAFTED_STAGES.length) {
+    return HANDCRAFTED_STAGES[stageIdx];
+  }
+  const seed = stageIdx + 1;
+  const templates: LatticeCoord[][] = [
+    [...hexCoords(2)],
+    [...paraCoords(3, 3), [0, 3, true], [1, 3, false], [1, 3, true]],
+    [...trapCoords(3, 3)],
+    [...bigTriCoords(4), [4, -3, false], [4, -2, true], [4, -2, false], [4, -1, true]],
+    [
+      ...hexCoords(1),
+      ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r, c + 2, u]),
+      ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r + 1, c + 1, u]),
+    ],
+  ];
+  const base = templates[seed % templates.length];
+  return buildLatticeStage(
+    `pb-endless-${seed}`,
+    `심화 왕성 방벽(${base.length}칸) 채우기!`,
+    '7종 다각형 조각을 자유롭게 회전·조합해 100% 빈틈없이 채우세요!',
+    ALL_7_PIECES,
+    base
+  );
+}
 
 const CANVAS_W = 472;
 const CANVAS_H = 196;
@@ -271,13 +539,14 @@ interface RoyalPatternBlocksProps {
 }
 
 /**
- * 7th Game Mode: Free-Form Area-Exact Pattern Block Tiling (WebGL2 + 5 Stages + Combo HIT!)
+ * 7th Game Mode: Free-Form Area-Exact Pattern Block Tiling (WebGL2 + Endless Escalating Stages + 7 Polygons!)
  * Zero hardcoded solutions — ANY combination of pieces & rotations that fills 100% of the
  * polygon's area with zero overhang and zero overlap clears the stage!
  */
 export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComplete: _onComplete, onDefeat, onMistake }) => {
   const [stageIdx, setStageIdx] = useState(0);
-  const [selectedTool, setSelectedTool] = useState<BlockType>(PATTERN_STAGES[0].palette[0]);
+  const stage = useMemo(() => getStageForIndex(stageIdx), [stageIdx]);
+  const [selectedTool, setSelectedTool] = useState<PatternPieceType>(HANDCRAFTED_STAGES[0].palette[0]);
   const [toolRotation, setToolRotation] = useState(0);
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
   const [placed, setPlaced] = useState<PlacedPiece[]>([]);
@@ -301,8 +570,6 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
   const cheerTimerRef = useRef<number | null>(null);
   const comboTimerRef = useRef<number | null>(null);
   const wrongTimerRef = useRef<number | null>(null);
-
-  const stage = PATTERN_STAGES[stageIdx % PATTERN_STAGES.length];
 
   const occupiedSet = useMemo(() => {
     const s = new Set<string>();
@@ -557,7 +824,7 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
       setScore(nextScore);
       threatRef.current = Math.max(4, threatRef.current - areaGain * 7);
       setThreatPct(Math.round(threatRef.current));
-      spawnBurst(236, 110, BLOCK_META[selectedTool].color);
+      spawnBurst(236, 110, PIECE_META[selectedTool].color);
 
       setCheer(true);
       if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current);
@@ -574,7 +841,7 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
           const nextIdx = stageIdxRef.current + 1;
           setStageIdx(nextIdx);
           setPlaced([]);
-          setSelectedTool(PATTERN_STAGES[nextIdx % PATTERN_STAGES.length].palette[0]);
+          setSelectedTool(getStageForIndex(nextIdx).palette[0]);
           setToolRotation(0);
           threatRef.current = 12;
           setThreatPct(12);
@@ -641,7 +908,7 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
 
           {/* Freely Placed Pattern Pieces (click any placed piece to remove/undo!) */}
           {placed.map((piece) => {
-            const meta = BLOCK_META[piece.type];
+            const meta = PIECE_META[piece.type];
             return (
               <g
                 key={piece.uid}
@@ -670,7 +937,7 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
             >
               <polygon
                 points={getBlockPoly(selectedTool)}
-                fill={snappedPreview ? BLOCK_META[selectedTool].color : '#ef4444'}
+                fill={snappedPreview ? PIECE_META[selectedTool].color : '#ef4444'}
                 fillOpacity={snappedPreview ? 0.62 : 0.28}
                 stroke={snappedPreview ? '#ffffff' : '#fca5a5'}
                 strokeWidth="2.2"
@@ -694,9 +961,9 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
         </svg>
 
         {/* Bottom Shape Palette + 60° Rotate Button */}
-        <div className="pattern-palette-row">
+        <div className="pattern-palette-row pattern-palette-bar">
           {stage.palette.map((bType) => {
-            const meta = BLOCK_META[bType];
+            const meta = PIECE_META[bType];
             const isSel = selectedTool === bType;
             return (
               <button
@@ -712,9 +979,9 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
                   }
                 }}
               >
-                <svg viewBox="-42 -36 84 72" width="44" height="36" aria-hidden="true">
+                <svg viewBox="-64 -48 128 96" width="44" height="34" aria-hidden="true">
                   <g transform={`rotate(${isSel ? toolRotation : 0})`}>
-                    <polygon points={getBlockPoly(bType)} fill={meta.color} stroke={meta.stroke} strokeWidth="3" />
+                    <polygon points={getBlockPoly(bType)} fill={meta.color} stroke={meta.stroke} strokeWidth="3.2" />
                   </g>
                 </svg>
                 <span>{meta.label}</span>
