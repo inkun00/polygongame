@@ -139,13 +139,13 @@ interface FloatingDmg {
   maxLife: number;
 }
 
-// Wide Horizontal Scrollable Medieval Battlefield (1400 x 440, Left Royal Castle <-> Right Enemy Fortress!)
-const FIELD_W = 1400;
+// 4x Ultra-Wide Horizontal Scrollable Medieval Battlefield (5600 x 440, Left Royal Castle <-> Right Enemy Fortress!)
+const FIELD_W = 5600;
 const FIELD_H = 440;
 const KING_LINE_X = 212;
-const ENEMY_GOAL_X = 1188;
-const LANE_MIN_Y = 148;
-const LANE_MAX_Y = 316;
+const ENEMY_GOAL_X = FIELD_W - 212;
+const LANE_MIN_Y = 150;
+const LANE_MAX_Y = 314;
 const DEATH_DURATION = 1.1;
 const ARTILLERY_DEPLOY_TIME = 1.45; // Seconds to unpack & aim cannon after moving!
 
@@ -174,8 +174,8 @@ const CLASS_STATS: Record<
     icon: '🛡️',
     speedLabel: '이속 보통',
     maxHp: 20,
-    allySpeed: 30,
-    enemySpeed: 15,
+    allySpeed: 46,
+    enemySpeed: 26,
     range: 48,
     cdAlly: 1.2,
     cdEnemy: 1.45,
@@ -190,8 +190,8 @@ const CLASS_STATS: Record<
     icon: '🏹',
     speedLabel: '이속 빠름',
     maxHp: 12,
-    allySpeed: 48,
-    enemySpeed: 23,
+    allySpeed: 70,
+    enemySpeed: 38,
     range: 215,
     cdAlly: 1.35,
     cdEnemy: 1.65,
@@ -206,8 +206,8 @@ const CLASS_STATS: Record<
     icon: '🐎',
     speedLabel: '이속 최속',
     maxHp: 24,
-    allySpeed: 76,
-    enemySpeed: 36,
+    allySpeed: 112,
+    enemySpeed: 58,
     range: 50,
     cdAlly: 1.15,
     cdEnemy: 1.4,
@@ -222,8 +222,8 @@ const CLASS_STATS: Record<
     icon: '💣',
     speedLabel: '이속 느림',
     maxHp: 16,
-    allySpeed: 16,
-    enemySpeed: 9,
+    allySpeed: 24,
+    enemySpeed: 16,
     range: 280,
     cdAlly: 3.8,   // Longer siege reload interval!
     cdEnemy: 4.2,  // Longer enemy siege reload interval!
@@ -241,23 +241,19 @@ function getCounterMultiplier(attacker: UnitClass, defender: UnitClass): number 
 }
 
 /**
- * Walkable vertical corridor [minY, maxY] matched to the native 1400x440 horizontal cobblestone road:
+ * Walkable vertical corridor [minY, maxY] across the 4x ultra-wide 5600x440 horizontal cobblestone causeway:
  * - Left Royal Castle Gate opening (x < 245): y in [176, 286]
- * - Right Dark Fortress Gate opening (x > 1155): y in [176, 286]
- * - Two arched stone bridges over blue moat channels (x in [410..600], [800..990]): y in [154, 310]
- * - Main cobblestone battle road elsewhere: y in [148, 316] (never touches grass, tents, or river!)
+ * - Right Dark Fortress Gate opening (x > FIELD_W - 245): y in [176, 286]
+ * - Main cobblestone battle road & arched stone bridges elsewhere: y in [150, 314]
  */
 function getWalkableYBounds(x: number): [number, number] {
   if (x < 245) {
     const t = Math.max(0, Math.min(1, (245 - x) / 45));
-    return [148 + t * 28, 316 - t * 30];
+    return [150 + t * 26, 314 - t * 28];
   }
-  if (x > 1155) {
-    const t = Math.max(0, Math.min(1, (x - 1155) / 45));
-    return [148 + t * 28, 316 - t * 30];
-  }
-  if ((x >= 410 && x <= 600) || (x >= 800 && x <= 990)) {
-    return [154, 310];
+  if (x > FIELD_W - 245) {
+    const t = Math.max(0, Math.min(1, (x - (FIELD_W - 245)) / 45));
+    return [150 + t * 26, 314 - t * 28];
   }
   return [LANE_MIN_Y, LANE_MAX_Y];
 }
@@ -663,27 +659,27 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       const initial: Soldier[] = [];
       const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
       for (let i = 0; i < enemyClasses.length; i++) {
-        const ex = 760 + Math.floor(i / 3) * 110 + (Math.random() - 0.5) * 24;
-        const ey = 148 + (i % 3) * 72 + (Math.random() - 0.5) * 16;
+        const ex = 2780 + Math.floor(i / 3) * 140 + (Math.random() - 0.5) * 28;
+        const ey = 175 + (i % 3) * 56 + (Math.random() - 0.5) * 14;
         initial.push(makeSoldier('enemy', enemyClasses[i], ex, ey, false));
       }
-      initial.push(makeSoldier('ally', 'spearman', 540, 178, false));
-      initial.push(makeSoldier('ally', 'spearman', 540, 262, false));
-      initial.push(makeSoldier('ally', 'archer', 465, 220, false));
-      initial.push(makeSoldier('ally', 'cavalry', 585, 220, false));
+      initial.push(makeSoldier('ally', 'spearman', 2380, 188, false));
+      initial.push(makeSoldier('ally', 'spearman', 2380, 268, false));
+      initial.push(makeSoldier('ally', 'archer', 2280, 228, false));
+      initial.push(makeSoldier('ally', 'cavalry', 2460, 228, false));
       unitsRef.current = initial;
       enemiesRemainingToSpawnRef.current = STAGE_ENEMY_WAVES[0];
       setAllyCount(4);
       setEnemyCount(8 + STAGE_ENEMY_WAVES[0]);
     } else if (nextMode === 'pvp_host') {
-      // Symmetrical 1:1 PvP opening vanguard (Host = Left Blue, Guest = Right Crimson)
+      // Symmetrical 1:1 PvP opening vanguard across the 5600px battlefield
       const initial: Soldier[] = [
-        makeSoldier('ally', 'spearman', 320, 182, true),
-        makeSoldier('ally', 'spearman', 320, 258, true),
-        makeSoldier('ally', 'archer', 250, 220, true),
-        makeSoldier('enemy', 'spearman', FIELD_W - 320, 182, true),
-        makeSoldier('enemy', 'spearman', FIELD_W - 320, 258, true),
-        makeSoldier('enemy', 'archer', FIELD_W - 250, 220, true),
+        makeSoldier('ally', 'spearman', 2360, 188, true),
+        makeSoldier('ally', 'spearman', 2360, 268, true),
+        makeSoldier('ally', 'archer', 2260, 228, true),
+        makeSoldier('enemy', 'spearman', FIELD_W - 2360, 188, true),
+        makeSoldier('enemy', 'spearman', FIELD_W - 2360, 268, true),
+        makeSoldier('enemy', 'archer', FIELD_W - 2260, 228, true),
       ];
       unitsRef.current = initial;
       enemiesRemainingToSpawnRef.current = 0;
@@ -879,20 +875,21 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     scrollToX(avgX);
   };
 
-  // Scroll to initial perspective when entering a match
+  // Scroll to active frontline when entering a match on the 4x 5600px battlefield
   useEffect(() => {
     if (matchMode === 'lobby') return;
     if (scrollWrapRef.current) {
-      scrollWrapRef.current.scrollLeft = matchMode === 'pvp_guest' ? scrollWrapRef.current.scrollWidth : 0;
+      const el = scrollWrapRef.current;
+      el.scrollLeft = Math.max(0, FIELD_W * 0.48 - el.clientWidth * 0.5);
     }
   }, [matchMode]);
 
-  // 60 FPS WebGL2 Horizontal Left <-> Right Battle Engine!
+  // 60 FPS WebGL2 4x Ultra-Wide Horizontal Left <-> Right Battle Engine!
   useEffect(() => {
     if (matchMode === 'lobby') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = 1; // Keep 5600px within GPU MAX_TEXTURE_SIZE cleanly on all devices
     const webgl = new WebGLStagePresenter(canvas, FIELD_W, FIELD_H, 'battle', dpr);
     const ctx = webgl.drawCtx;
 
@@ -1581,14 +1578,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             const nextWave: Soldier[] = [];
             const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
             for (let k = 0; k < enemyClasses.length; k++) {
-              const ex = 800 + Math.floor(k / 3) * 105 + (Math.random() - 0.5) * 20;
-              const ey = 165 + (k % 3) * 58 + (Math.random() - 0.5) * 12;
+              const ex = 2900 + Math.floor(k / 3) * 140 + (Math.random() - 0.5) * 28;
+              const ey = 175 + (k % 3) * 56 + (Math.random() - 0.5) * 12;
               nextWave.push(makeSoldier('enemy', enemyClasses[k], ex, ey));
             }
-            nextWave.push(makeSoldier('ally', 'spearman', 540, 185));
-            nextWave.push(makeSoldier('ally', 'spearman', 540, 265));
-            nextWave.push(makeSoldier('ally', 'archer', 465, 225));
-            nextWave.push(makeSoldier('ally', 'cavalry', 585, 225));
+            nextWave.push(makeSoldier('ally', 'spearman', 2380, 188));
+            nextWave.push(makeSoldier('ally', 'spearman', 2380, 268));
+            nextWave.push(makeSoldier('ally', 'archer', 2280, 228));
+            nextWave.push(makeSoldier('ally', 'cavalry', 2460, 228));
             unitsRef.current = nextWave;
             projectilesRef.current = [];
             enemiesRemainingToSpawnRef.current = 14 + (nextSt - 1) * 4;
@@ -2208,7 +2205,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             className="battle-h-world"
             style={{ width: `${FIELD_W}px`, height: `${FIELD_H}px` }}
           >
-            <img src="/assets/battlefield-horiz-bg.jpg" alt="" className="battle-map-img" draggable={false} />
+            <img src="/assets/battlefield-horiz-4x-bg.jpg" alt="" className="battle-map-img" draggable={false} />
             <div className="battle-east-pill">
               {isPvp ? `▶ 게스트 성문 (${hostBreak}/${PVP_BREAKTHROUGH_GOAL} 돌파)` : '▶ 적군 요새 (돌파 시 승리!)'}
             </div>
