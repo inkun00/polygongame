@@ -10,6 +10,7 @@ import {
   type P2PConnectionState,
 } from '../game/battleP2P';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
+import { createGateRenderer } from '../game/castleGate';
 import { WebGLStagePresenter } from '../game/webglRenderer';
 import { ComboHitOverlay } from './ComboHitOverlay';
 import { GameIcon } from './GameIcon';
@@ -599,14 +600,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     big = false
   ) => {
     const stoneColors = isDarkFortress
-      ? ['#475569', '#334155', '#64748b', '#1e293b', '#78350f']
-      : ['#cbd5e1', '#94a3b8', '#d6c7a9', '#b8a07a', '#92400e'];
+      ? ['#615755', '#453e45', '#766966', '#332e32', '#745244']
+      : ['#deb987', '#bf9058', '#d6ad78', '#efce98', '#b57c46'];
     for (let i = 0; i < count; i++) {
       const spread = (Math.random() - 0.5) * 2;
       const vx = dirX * (45 + Math.random() * (big ? 165 : 95)) + spread * (big ? 65 : 34);
       const vy = -(big ? 115 + Math.random() * 175 : 65 + Math.random() * 110);
-      const w = big ? 7 + Math.random() * 10 : 4.5 + Math.random() * 5.5;
-      const h = big ? 5.5 + Math.random() * 8 : 3.5 + Math.random() * 4.5;
+      const w = big ? 5 + Math.random() * 8 : 3 + Math.random() * 4;
+      const h = big ? 4 + Math.random() * 6 : 2.5 + Math.random() * 3;
       const color = stoneColors[Math.floor(Math.random() * stoneColors.length)];
       wallDebrisRef.current.push({
         x: x + (Math.random() - 0.5) * 18,
@@ -619,7 +620,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         vrot: (Math.random() - 0.5) * 11,
         groundY: Math.min(LANE_MAX_Y + 26, Math.max(LANE_MIN_Y + 20, y + 18 + Math.random() * 64)),
         color,
-        stroke: isDarkFortress ? '#0f172a' : '#475569',
+        stroke: isDarkFortress ? '#271d22' : '#754524',
         life: 0,
         maxLife: big ? 1.15 + Math.random() * 0.65 : 0.72 + Math.random() * 0.42,
       });
@@ -1047,6 +1048,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     combatSheets.cavalry.src = '/assets/unit-cavalry-combat-sheet.png';
     combatSheets.artillery.src = '/assets/unit-artillery-combat-sheet.png';
 
+    const wallBot = 316;
+    const drawAllyGate = createGateRenderer(false, KING_LINE_X, wallBot);
+    const drawEnemyGate = createGateRenderer(true, FIELD_W - ENEMY_GOAL_X, wallBot);
     const wallAllyImg = new Image();
     const wallEnemyImg = new Image();
     wallAllyImg.src = '/assets/wall-ally-sheet.png';
@@ -2045,7 +2049,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       }
       } // end !isPvpGuest authoritative sim block
 
-      // === RENDER 1400 x 440 HORIZONTAL BATTLEFIELD ===
+      // Draw both gates in the same world coordinates as the map.
       ctx.clearRect(0, 0, FIELD_W, FIELD_H);
 
       // 3D Sprite-Sheet Fortified Castle Gatehouse Wall with 4 Progressive Destruction Stages, Impact Recoil, Smoke & Collapse!
@@ -2068,29 +2072,18 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         const sheet = isDark ? wallEnemyImg : wallAllyImg;
         const pct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
         const dmg = 1 - pct;
-        const wallBot = 338;
-        const drawW = 192;
-        const drawH = 220;
+        const drawGate = isDark ? drawEnemyGate : drawAllyGate;
+        const drawW = 122;
+        const drawH = 184;
         const impact = Math.min(1, flash / 0.24);
-        const collapseShake = collapseT > 0 && collapseT < 0.85 ? Math.sin(now * 0.14) * 8 * (1 - collapseT) : 0;
-        const shudderX = (impact > 0 ? Math.sin(now * 0.11) * 7.5 * impact : 0) + collapseShake;
-        const recoilPush = impact > 0 ? (isDark ? 1 : -1) * impact * 5.5 : 0;
-        const squashX = 1 - impact * 0.065;
-        const squashY = 1 + impact * 0.045;
+        const collapseShake = collapseT > 0 && collapseT < 0.65 ? Math.sin(now * 0.14) * 3 * (1 - collapseT) : 0;
+        const shudderX = Math.sin(now * 0.11) * 1.2 * impact + collapseShake;
+        const recoilPush = (isDark ? 1 : -1) * impact;
 
         ctx.save();
         ctx.translate(wx + shudderX + recoilPush, wallBot);
-        ctx.scale(squashX, squashY);
-
-        // Ground ambient shadow beneath the 3D gatehouse
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-        ctx.beginPath();
-        ctx.ellipse(0, -4, drawW * 0.44, 18, 0, 0, Math.PI * 2);
-        ctx.fill();
 
         if (sheet.complete && sheet.naturalWidth > 0) {
-          const fw = sheet.naturalWidth / 4;
-          const fh = sheet.naturalHeight;
           const tier = getWallDamageTier(hp, maxHp, collapseT);
 
           if (collapseT > 0 && collapseT < 0.65) {
@@ -2098,16 +2091,15 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             const blend = Math.max(0, Math.min(1, (collapseT - 0.12) / 0.48));
             ctx.save();
             ctx.globalAlpha = 1 - blend;
-            ctx.translate(0, blend * 22);
-            ctx.drawImage(sheet, fw * 2, 0, fw, fh, -drawW / 2, -drawH, drawW, drawH);
+            drawGate(ctx, sheet, 2, blend);
             ctx.restore();
 
             ctx.save();
             ctx.globalAlpha = blend;
-            ctx.drawImage(sheet, fw * 3, 0, fw, fh, -drawW / 2, -drawH, drawW, drawH);
+            drawGate(ctx, sheet, 3);
             ctx.restore();
           } else {
-            ctx.drawImage(sheet, fw * tier, 0, fw, fh, -drawW / 2, -drawH, drawW, drawH);
+            drawGate(ctx, sheet, tier);
           }
 
           // Directional impact shock flash glow on hit!
@@ -2133,6 +2125,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           }
         }
 
+        ctx.translate(isDark ? 13 : 9, -29);
         // Flickering fire & glowing embers inside breached gatehouse (< 45% HP or collapsing)
         if (dmg > 0.55 || collapseT > 0) {
           const flick = Math.sin(now * 0.024 + wx) * 5;
@@ -2240,12 +2233,16 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         rightCollapseT
       );
 
-      // Live Wall Durability HP Bars above BOTH Fortified Gatehouses!
+      // The centered battlefield is cropped vertically on shorter displays.
+      const viewportH = scrollWrapRef.current?.clientHeight ?? FIELD_H;
+      const crop = Math.max(0, (FIELD_H - viewportH) / 2);
       const drawWallHpBar = (wx: number, hp: number, maxHp: number, label: string, color: string, flash: number) => {
         const bw = 116;
         const bh = 12;
+        // Move to the tower, below the king's feet on the shortest screens.
+        const by = crop > 100 ? 249 : Math.round(24 + crop);
+        if (crop > 6) wx += wx < FIELD_W / 2 ? -110 : 110;
         const bx = wx - bw / 2;
-        const by = 102;
         ctx.save();
         ctx.fillStyle = flash > 0 ? 'rgba(254, 240, 138, 0.95)' : 'rgba(15, 23, 42, 0.92)';
         ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
@@ -2419,9 +2416,25 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         ctx.globalAlpha = Math.max(0, Math.min(1, fade));
         ctx.fillStyle = db.color;
         ctx.strokeStyle = db.stroke;
-        ctx.lineWidth = 1.2;
-        ctx.fillRect(-db.w / 2, -db.h / 2, db.w, db.h);
-        ctx.strokeRect(-db.w / 2, -db.h / 2, db.w, db.h);
+        ctx.lineWidth = 0.8;
+        const w = db.w / 2;
+        const h = db.h / 2;
+        ctx.beginPath();
+        ctx.moveTo(-w, -h * 0.45);
+        ctx.lineTo(-w * 0.3, -h);
+        ctx.lineTo(w, -h * 0.8);
+        ctx.lineTo(w * 0.76, h);
+        ctx.lineTo(-w * 0.85, h * 0.7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff3d26b';
+        ctx.beginPath();
+        ctx.moveTo(-w, -h * 0.45);
+        ctx.lineTo(-w * 0.3, -h);
+        ctx.lineTo(w, -h * 0.8);
+        ctx.lineTo(w * 0.42, -h * 0.1);
+        ctx.fill();
         ctx.restore();
         nextDebris.push(db);
       }
