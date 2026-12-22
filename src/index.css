@@ -4935,3 +4935,36 @@ body {
   background: rgba(15, 23, 42, 0.72);
   border-bottom: 1px solid rgba(250, 204, 21, 0.28);
 }
+
+
+/* 5-Second Deck Refill Cooldown Banner in Kingdom Battle */
+.battle-refill-wait {
+  height: 144px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 2px dashed rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+  font-family: var(--font-medieval-display);
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.battle-refill-track {
+  margin-top: 8px;
+  width: 240px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  overflow: hidden;
+}
+
+.battle-refill-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+  transition: width 0.35s linear;
+}

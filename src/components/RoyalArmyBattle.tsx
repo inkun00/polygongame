@@ -450,6 +450,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const [activeTileId, setActiveTileId] = useState<string | null>(null);
   const [drawnEdges, setDrawnEdges] = useState<string[]>([]);
   const [quizPicked, setQuizPicked] = useState<string[]>([]);
+  const [refillSec, setRefillSec] = useState(0);
   const [selectedVertex, setSelectedVertex] = useState<number | null>(null);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -499,6 +500,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const cheerTimerRef = useRef<number | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
   const comboTimerRef = useRef<number | null>(null);
+  const refillTimerRef = useRef<number | null>(null);
 
   const activeTile = activeTileId ? tiles.find((t) => t.id === activeTileId && !t.cleared) ?? null : null;
 
@@ -514,6 +516,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current);
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
       if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
+      if (refillTimerRef.current) window.clearInterval(refillTimerRef.current);
     };
   }, []);
 
@@ -643,8 +646,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setBattleStage(1);
     setHostBreak(0);
     setGuestBreak(0);
+    if (refillTimerRef.current) {
+      window.clearInterval(refillTimerRef.current);
+      refillTimerRef.current = null;
+    }
+    setRefillSec(0);
     setActiveTileId(null);
     setDrawnEdges([]);
+    setQuizPicked([]);
     setSelectedVertex(null);
     setDragPos(null);
     setTiles(createBattleTiles());
@@ -1872,6 +1881,30 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setDragPos(null);
   };
 
+  const consumeTileAndScheduleRefill = (clearedId: string) => {
+    setTiles((prev) => {
+      const updated = prev.map((t) => (t.id === clearedId ? { ...t, cleared: true } : t));
+      if (updated.every((t) => t.cleared) && !refillTimerRef.current) {
+        let left = 5;
+        setRefillSec(left);
+        refillTimerRef.current = window.setInterval(() => {
+          left -= 1;
+          if (left <= 0) {
+            if (refillTimerRef.current) {
+              window.clearInterval(refillTimerRef.current);
+              refillTimerRef.current = null;
+            }
+            setRefillSec(0);
+            setTiles(createBattleTiles());
+          } else {
+            setRefillSec(left);
+          }
+        }, 1000);
+      }
+      return updated;
+    });
+  };
+
   const completeTileSummon = (tile: BattlePolygonTile) => {
     streakRef.current += 1;
     const bonus = computeComboBonus(streakRef.current);
@@ -1917,10 +1950,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       );
     }
 
-    setTiles((prev) => {
-      const updated = prev.map((t) => (t.id === clearedId ? { ...t, cleared: true } : t));
-      return updated.every((t) => t.cleared) ? createBattleTiles() : updated;
-    });
+    consumeTileAndScheduleRefill(clearedId);
   };
 
   const handleQuizChipClick = (chip: string) => {
@@ -1936,12 +1966,16 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     if (isCorrect) {
       completeTileSummon(activeTile);
     } else {
+      // No second chance on wrong short-answer: immediately remove this tile!
       streakRef.current = 0;
       setComboPopup(null);
       sound.playError();
       setMistakes((m) => m + 1);
+      const failedId = activeTile.id;
+      setActiveTileId(null);
       setQuizPicked([]);
-      onMistake(q.hint);
+      onMistake(`오답! 문항이 사라졌습니다. (${q.hint})`);
+      consumeTileAndScheduleRefill(failedId);
     }
   };
 
@@ -2247,7 +2281,17 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           </span>
         </div>
 
-        {!activeTile ? (
+        {!activeTile && refillSec > 0 ? (
+          <div className="battle-refill-wait" role="status">
+            <GameIcon name="scroll" size={30} />
+            <div>
+              <strong>모든 소환 문항 소진! 새 문항 보급까지 {refillSec}초...</strong>
+              <div className="battle-refill-track">
+                <div className="battle-refill-fill" style={{ width: `${((5 - refillSec) / 5) * 100}%` }} />
+              </div>
+            </div>
+          </div>
+        ) : !activeTile ? (
           <div className="battle-poly-grid--bottom">
             {tiles.map((tile) => {
               const st = CLASS_STATS[tile.unitClass];
