@@ -59,118 +59,168 @@ const POOL: Array<{ shape: Omit<ShapeItem, 'id' | 'label'>; theme: DoorTile['the
 ];
 
 const DOOR_MISSIONS: MonsterMission[] = [
+  // STAGE 1~5: Simple side/edge count only!
+  {
+    id: 'md-tri',
+    badge: 'STAGE 1',
+    prompt: '모서리(변)가 3개인 삼각형을 모두 부수세요!',
+    wrongHint: '변이 3개인 삼각형만 찾아 부수세요!',
+    filter: (s) => s.sides === 3,
+  },
+  {
+    id: 'md-quad',
+    badge: 'STAGE 2',
+    prompt: '모서리(변)가 4개인 사각형을 모두 부수세요!',
+    wrongHint: '변이 4개인 사각형만 찾아 부수세요!',
+    filter: (s) => s.sides === 4,
+  },
   {
     id: 'md-pent',
-    badge: 'STAGE 1',
-    prompt: '변이 5개인 오각형을 모두 부숴 벽을 미세요!',
+    badge: 'STAGE 3',
+    prompt: '모서리(변)가 5개인 오각형을 모두 부수세요!',
     wrongHint: '변이 5개인 오각형만 찾아 부수세요!',
     filter: (s) => s.sides === 5,
   },
   {
+    id: 'md-hex',
+    badge: 'STAGE 4',
+    prompt: '모서리(변)가 6개인 육각형을 모두 부수세요!',
+    wrongHint: '변이 6개인 육각형만 찾아 부수세요!',
+    filter: (s) => s.sides === 6,
+  },
+  {
+    id: 'md-oct',
+    badge: 'STAGE 5',
+    prompt: '모서리(변)가 8개인 팔각형을 모두 부수세요!',
+    wrongHint: '변이 8개인 팔각형만 찾아 부수세요!',
+    filter: (s) => s.sides === 8,
+  },
+
+  // STAGE 6~10: Regular polygons & basic diagonal counts
+  {
+    id: 'md-reg',
+    badge: 'STAGE 6',
+    prompt: '변과 각이 모두 같은 정다각형만 골라 부수세요!',
+    wrongHint: '모든 변의 길이와 각의 크기가 같은 정다각형만 부수세요!',
+    filter: (s) => s.isRegular,
+  },
+  {
+    id: 'md-irreg',
+    badge: 'STAGE 7',
+    prompt: '정다각형이 아닌 다각형만 골라 부수세요!',
+    wrongHint: '변이나 각의 크기가 서로 다른 다각형만 부수세요!',
+    filter: (s) => s.isPolygon && !s.isRegular,
+  },
+  {
+    id: 'md-diag0',
+    badge: 'STAGE 8',
+    prompt: '대각선을 하나도 그을 수 없는(0개) 도형을 부수세요!',
+    wrongHint: '대각선이 0개인 도형은 삼각형이에요!',
+    filter: (s) => s.sides === 3,
+  },
+  {
     id: 'md-diag2',
-    badge: 'STAGE 2',
-    prompt: '대각선이 모두 2개인 도형(사각형)을 부수세요!',
+    badge: 'STAGE 9',
+    prompt: '대각선이 모두 2개인 도형을 부수세요!',
     wrongHint: '대각선이 2개인 도형은 사각형이에요!',
     filter: (s) => s.sides === 4,
   },
   {
+    id: 'md-diag5',
+    badge: 'STAGE 10',
+    prompt: '대각선이 모두 5개인 도형을 부수세요!',
+    wrongHint: '대각선이 5개인 도형은 오각형이에요!',
+    filter: (s) => s.sides === 5,
+  },
+
+  // STAGE 11~15: Angles & advanced diagonals
+  {
     id: 'md-angle90',
-    badge: 'STAGE 3',
+    badge: 'STAGE 11',
     prompt: '한 각이 90°(직각)인 도형을 모두 부수세요!',
     wrongHint: '네 각이 모두 직각(90°)인 직사각형을 찾으세요!',
     filter: (s) => s.svgType === 'rect',
   },
   {
-    id: 'md-diag5',
-    badge: 'STAGE 4',
-    prompt: '대각선이 모두 5개인 도형을 부수세요!',
-    wrongHint: '대각선이 5개인 도형은 오각형이에요!',
-    filter: (s) => s.sides === 5,
-  },
-  {
-    id: 'md-angle60',
-    badge: 'STAGE 5',
-    prompt: '한 각이 60°인 정다각형(정삼각형)을 부수세요!',
-    wrongHint: '세 각이 모두 60°인 정삼각형을 찾으세요!',
-    filter: (s) => s.svgType === 'triangle',
-  },
-  {
     id: 'md-diag9',
-    badge: 'STAGE 6',
+    badge: 'STAGE 12',
     prompt: '대각선이 모두 9개인 도형을 부수세요!',
     wrongHint: '대각선이 9개인 도형은 육각형이에요!',
     filter: (s) => s.sides === 6,
   },
   {
+    id: 'md-angle60',
+    badge: 'STAGE 13',
+    prompt: '한 각이 60°인 정다각형을 부수세요!',
+    wrongHint: '세 각이 모두 60°인 정삼각형을 찾으세요!',
+    filter: (s) => s.svgType === 'triangle',
+  },
+  {
     id: 'md-angle108',
-    badge: 'STAGE 7',
+    badge: 'STAGE 14',
     prompt: '한 각의 크기가 108°인 정다각형을 부수세요!',
     wrongHint: '한 각이 108°(540°÷5)인 정오각형을 찾으세요!',
     filter: (s) => s.svgType === 'regular-pent',
   },
   {
     id: 'md-vdiag3',
-    badge: 'STAGE 8',
+    badge: 'STAGE 15',
     prompt: '한 꼭짓점에서 대각선을 3개 그을 수 있는 도형은?',
     wrongHint: '한 꼭짓점 대각선이 3개인 도형은 육각형(6-3=3)이에요!',
     filter: (s) => s.sides === 6,
   },
+
+  // STAGE 16~20+: Master angles, angle sums & high-order diagonals
   {
     id: 'md-angle120',
-    badge: 'STAGE 9',
+    badge: 'STAGE 16',
     prompt: '한 각의 크기가 120°인 정다각형을 부수세요!',
     wrongHint: '한 각이 120°(720°÷6)인 정육각형을 찾으세요!',
     filter: (s) => s.svgType === 'regular-hex',
   },
   {
-    id: 'md-diag0',
-    badge: 'STAGE 10',
-    prompt: '대각선을 하나도 그을 수 없는(0개) 도형을 부수세요!',
-    wrongHint: '대각선이 0개인 도형은 삼각형이에요!',
-    filter: (s) => s.sides === 3,
-  },
-  {
     id: 'md-angle135',
-    badge: 'STAGE 11',
+    badge: 'STAGE 17',
     prompt: '한 각의 크기가 135°인 정다각형을 부수세요!',
     wrongHint: '한 각이 135°(1080°÷8)인 정팔각형을 찾으세요!',
     filter: (s) => s.svgType === 'regular-oct',
   },
   {
-    id: 'md-vdiag2',
-    badge: 'STAGE 12',
-    prompt: '한 꼭짓점에서 대각선을 2개 그을 수 있는 도형은?',
-    wrongHint: '한 꼭짓점 대각선이 2개인 도형은 오각형(5-3=2)이에요!',
-    filter: (s) => s.sides === 5,
-  },
-  {
-    id: 'md-irreg',
-    badge: 'STAGE 13',
-    prompt: '정다각형이 아닌 다각형만 골라 부수세요!',
-    wrongHint: '변이나 각의 크기가 서로 다른 다각형만 부수세요!',
-    filter: (s) => s.isPolygon && !s.isRegular,
-  },
-  {
-    id: 'md-reg',
-    badge: 'STAGE 14',
-    prompt: '변과 각이 모두 같은 정다각형만 골라 부수세요!',
-    wrongHint: '모든 변의 길이와 각의 크기가 같은 정다각형만 부수세요!',
-    filter: (s) => s.isRegular,
-  },
-  {
     id: 'md-diag20',
-    badge: 'STAGE 15',
-    prompt: '대각선이 모두 20개인 도형(팔각형)을 부수세요!',
+    badge: 'STAGE 18',
+    prompt: '대각선이 모두 20개인 도형을 부수세요!',
     wrongHint: '대각선이 20개인 도형은 팔각형이에요!',
     filter: (s) => s.sides === 8,
   },
+  {
+    id: 'md-sum180',
+    badge: 'STAGE 19',
+    prompt: '모든 각의 합이 180°인 다각형을 부수세요!',
+    wrongHint: '세 각의 합이 180°인 다각형은 삼각형이에요!',
+    filter: (s) => s.sides === 3,
+  },
+  {
+    id: 'md-sum360',
+    badge: 'STAGE 20',
+    prompt: '모든 각의 합이 360°인 다각형을 부수세요!',
+    wrongHint: '네 각의 합이 360°인 다각형은 사각형이에요!',
+    filter: (s) => s.sides === 4,
+  },
 ];
 
+function getDoorMission(stageIdx: number): MonsterMission {
+  if (stageIdx < DOOR_MISSIONS.length) return DOOR_MISSIONS[stageIdx];
+  // STAGE 21+: Endless cycle through advanced missions (index 5..19, never drops back to trivial early stages!)
+  const advPool = DOOR_MISSIONS.slice(5);
+  return advPool[(stageIdx - DOOR_MISSIONS.length) % advPool.length];
+}
+
 function getDoorSwitchQuota(stageIdx: number): number {
-  if (stageIdx <= 1) return Infinity;
-  if (stageIdx <= 3) return 3;
-  if (stageIdx <= 5) return 2;
-  return 1;
+  if (stageIdx <= 2) return Infinity; // Stage 1~3: clear ALL matching tiles
+  if (stageIdx <= 5) return 4;        // Stage 4~6: switch every 4 tiles
+  if (stageIdx <= 8) return 3;        // Stage 7~9: switch every 3 tiles
+  if (stageIdx <= 12) return 2;       // Stage 10~13: switch every 2 tiles
+  return 1;                           // Stage 14+: switch every 1 tile!
 }
 
 let uid = 0;
@@ -267,7 +317,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
   const wrongTimerRef = useRef<number | null>(null);
   const nextTimerRef = useRef<number | null>(null);
   const comboTimerRef = useRef<number | null>(null);
-  const mission = DOOR_MISSIONS[mIdx % DOOR_MISSIONS.length];
+  const mission = getDoorMission(mIdx);
 
   useEffect(() => {
     gridRef.current = grid;
@@ -356,10 +406,10 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
         }
       }
 
-      // Monster hand ONLY advances leftward — never retreats! Balanced cap across all 5 stages so Stage 4-5 stay winnable!
+      // Monster hand ONLY advances leftward — never retreats! Speed escalates with every endless stage!
       if (!doneRef.current) {
-        const stageMult = 1 + mIdxRef.current * 0.12;
-        clawRef.current = Math.min(54, clawRef.current + 0.72 * stageMult * dt);
+        const stageMult = 1 + mIdxRef.current * 0.16;
+        clawRef.current = Math.min(92, clawRef.current + 0.85 * stageMult * dt);
         doorXRef.current = Math.min(248, doorXRef.current + 2.4 * stageMult * dt);
         uiAccum += dt;
         if (uiAccum >= 0.06) {
@@ -539,7 +589,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
         nextTimerRef.current = window.setTimeout(() => {
           nextTimerRef.current = null;
           const nextIdx = mIdx + 1;
-          const nextMission = DOOR_MISSIONS[nextIdx % DOOR_MISSIONS.length];
+          const nextMission = getDoorMission(nextIdx);
           scoreRef.current += 200 + nextIdx * 40;
           // Keep existing board while enough tiles remain, OR refill cleanly when board is nearly empty so endless stages never softlock!
           const surviving = gridRef.current.flat().filter(Boolean).length;
