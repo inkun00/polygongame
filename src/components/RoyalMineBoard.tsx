@@ -72,7 +72,7 @@ const GRID_TOP = STAGE_H;
 const TOTAL_H = STAGE_H + ROWS * TILE_SIZE + (ROWS - 1) * TILE_GAP + 14;
 
 const POLYGON_POOL: Array<{ shape: Omit<ShapeItem, 'id' | 'label'>; theme: GridTile['theme'] }> = [
-  { shape: { svgType: 'triangle', isPolygon: true, isRegular: false, sides: 3, color: '#fde047' }, theme: 'gold' },
+  { shape: { svgType: 'triangle', isPolygon: true, isRegular: true, sides: 3, color: '#fde047' }, theme: 'gold' },
   { shape: { svgType: 'rect', isPolygon: true, isRegular: false, sides: 4, color: '#60a5fa' }, theme: 'blue' },
   { shape: { svgType: 'regular-pent', isPolygon: true, isRegular: true, sides: 5, color: '#f87171' }, theme: 'red' },
   { shape: { svgType: 'regular-hex', isPolygon: true, isRegular: true, sides: 6, color: '#4ade80' }, theme: 'green' },
@@ -94,6 +94,7 @@ interface ShapeTargetRule {
 }
 
 const ALL_BASE_RULES: Record<string, ShapeTargetRule> = {
+  // Basic side-count & non-polygon rules
   nonpoly: {
     id: 'nonpoly',
     shapeName: '비다각형',
@@ -150,15 +151,140 @@ const ALL_BASE_RULES: Record<string, ShapeTargetRule> = {
     wrongHint: '변이나 각이 서로 다른 다각형만 부수세요!',
     filter: (s) => s.isPolygon && !s.isRegular,
   },
+
+  // Diagonal-count rules (대각선 문제)
+  diag0: {
+    id: 'diag0',
+    shapeName: '대각선 0개 (삼각형)',
+    title: '대각선을 하나도 그을 수 없는(0개) 도형을 부수세요!',
+    wrongHint: '대각선이 0개인 도형은 삼각형이에요!',
+    filter: (s) => s.sides === 3,
+  },
+  diag2: {
+    id: 'diag2',
+    shapeName: '대각선 2개 (사각형)',
+    title: '대각선이 모두 2개인 도형을 부수세요!',
+    wrongHint: '대각선이 2개인 도형은 사각형이에요!',
+    filter: (s) => s.sides === 4,
+  },
+  diag5: {
+    id: 'diag5',
+    shapeName: '대각선 5개 (오각형)',
+    title: '대각선이 모두 5개인 도형을 부수세요!',
+    wrongHint: '대각선이 5개인 도형은 오각형이에요!',
+    filter: (s) => s.sides === 5,
+  },
+  diag9: {
+    id: 'diag9',
+    shapeName: '대각선 9개 (육각형)',
+    title: '대각선이 모두 9개인 도형을 부수세요!',
+    wrongHint: '대각선이 9개인 도형은 육각형이에요!',
+    filter: (s) => s.sides === 6,
+  },
+  diag20: {
+    id: 'diag20',
+    shapeName: '대각선 20개 (팔각형)',
+    title: '대각선이 모두 20개인 도형을 부수세요!',
+    wrongHint: '대각선이 20개인 도형은 팔각형이에요!',
+    filter: (s) => s.sides === 8,
+  },
+  vdiag1: {
+    id: 'vdiag1',
+    shapeName: '한 꼭짓점 대각선 1개',
+    title: '한 꼭짓점에서 그을 수 있는 대각선이 1개인 도형은?',
+    wrongHint: '한 꼭짓점에서 대각선이 1개인 도형은 사각형(4-3=1)이에요!',
+    filter: (s) => s.sides === 4,
+  },
+  vdiag2: {
+    id: 'vdiag2',
+    shapeName: '한 꼭짓점 대각선 2개',
+    title: '한 꼭짓점에서 그을 수 있는 대각선이 2개인 도형은?',
+    wrongHint: '한 꼭짓점에서 대각선이 2개인 도형은 오각형(5-3=2)이에요!',
+    filter: (s) => s.sides === 5,
+  },
+  vdiag3: {
+    id: 'vdiag3',
+    shapeName: '한 꼭짓점 대각선 3개',
+    title: '한 꼭짓점에서 그을 수 있는 대각선이 3개인 도형은?',
+    wrongHint: '한 꼭짓점에서 대각선이 3개인 도형은 육각형(6-3=3)이에요!',
+    filter: (s) => s.sides === 6,
+  },
+
+  // Angle rules (각도 문제)
+  angle90: {
+    id: 'angle90',
+    shapeName: '한 각이 90°인 도형',
+    title: '한 각이 90°(직각)인 도형을 모두 부수세요!',
+    wrongHint: '네 각이 모두 직각(90°)인 직사각형을 찾으세요!',
+    filter: (s) => s.svgType === 'rect',
+  },
+  angle60: {
+    id: 'angle60',
+    shapeName: '한 각이 60°인 정다각형',
+    title: '한 각의 크기가 60°인 정다각형을 부수세요!',
+    wrongHint: '한 각이 60°인 정다각형은 정삼각형이에요!',
+    filter: (s) => s.svgType === 'triangle',
+  },
+  angle108: {
+    id: 'angle108',
+    shapeName: '한 각이 108°인 정다각형',
+    title: '한 각의 크기가 108°인 정다각형을 부수세요!',
+    wrongHint: '한 각이 108°(540°÷5)인 정다각형은 정오각형이에요!',
+    filter: (s) => s.svgType === 'regular-pent',
+  },
+  angle120: {
+    id: 'angle120',
+    shapeName: '한 각이 120°인 정다각형',
+    title: '한 각의 크기가 120°인 정다각형을 부수세요!',
+    wrongHint: '한 각이 120°(720°÷6)인 정다각형은 정육각형이에요!',
+    filter: (s) => s.svgType === 'regular-hex',
+  },
+  angle135: {
+    id: 'angle135',
+    shapeName: '한 각이 135°인 정다각형',
+    title: '한 각의 크기가 135°인 정다각형을 부수세요!',
+    wrongHint: '한 각이 135°(1080°÷8)인 정다각형은 정팔각형이에요!',
+    filter: (s) => s.svgType === 'regular-oct',
+  },
+  sum180: {
+    id: 'sum180',
+    shapeName: '각의 합 180°',
+    title: '모든 각의 합이 180°인 다각형을 부수세요!',
+    wrongHint: '세 각의 합이 180°인 다각형은 삼각형이에요!',
+    filter: (s) => s.sides === 3,
+  },
+  sum360: {
+    id: 'sum360',
+    shapeName: '각의 합 360°',
+    title: '모든 각의 합이 360°인 다각형을 부수세요!',
+    wrongHint: '네 각의 합이 360°인 다각형은 사각형이에요!',
+    filter: (s) => s.sides === 4,
+  },
 };
 
+// Stage-escalating rule decks: basic -> diagonals & 90° -> interior angles & 1-vertex diagonals -> full advanced mix!
 const STAGE_RULE_ORDERS: string[][] = [
   ['nonpoly', 'tri', 'quad', 'pent', 'hex', 'oct'],
-  ['tri', 'quad', 'pent', 'hex', 'oct', 'nonpoly'],
-  ['quad', 'pent', 'hex', 'oct', 'tri', 'nonpoly'],
-  ['pent', 'hex', 'oct', 'regular', 'irregular', 'nonpoly'],
-  ['regular', 'irregular', 'nonpoly', 'tri', 'quad', 'pent', 'hex', 'oct'],
+  ['diag2', 'angle90', 'diag0', 'pent', 'hex', 'nonpoly', 'oct'],
+  ['diag5', 'angle60', 'vdiag1', 'angle108', 'diag9', 'nonpoly', 'regular'],
+  ['angle120', 'vdiag2', 'sum360', 'diag2', 'angle135', 'irregular', 'nonpoly'],
+  ['angle108', 'vdiag3', 'diag9', 'angle90', 'sum180', 'diag20', 'regular', 'nonpoly'],
+  ['diag5', 'angle120', 'vdiag1', 'angle135', 'diag0', 'vdiag2', 'angle90', 'irregular', 'nonpoly'],
 ];
+
+/**
+ * How many matching tiles to clear before switching to a new question on this stage:
+ * - Stage 1~2 (idx 0..1): Infinity -> clear ALL matching tiles of the current shape before switching!
+ * - Stage 3~4 (idx 2..3): switch every 3 tiles cleared!
+ * - Stage 5~6 (idx 4..5): switch every 2 tiles cleared!
+ * - Stage 7+  (idx 6+):   switch every 1 tile cleared!
+ */
+function getRuleSwitchQuota(stageIdx: number): number {
+  if (stageIdx <= 1) return Infinity;
+  if (stageIdx <= 3) return 3;
+  if (stageIdx <= 5) return 2;
+  return 1;
+}
 
 function getStageRuleQueue(stageIdx: number): ShapeTargetRule[] {
   const order = STAGE_RULE_ORDERS[stageIdx % STAGE_RULE_ORDERS.length];
@@ -401,6 +527,7 @@ export const RoyalMineBoard: React.FC<RoyalMineBoardProps> = ({
   const [comboPopup, setComboPopup] = useState<ComboPopupState | null>(null);
   const missionPopupRef = useRef(false);
   const prevMissionIdxRef = useRef(missionIndex);
+  const clearedInCurrentRuleRef = useRef(0);
   const activeRuleRef = useRef<ShapeTargetRule>(initialRule);
   const streakRef = useRef(0);
   const comboIdRef = useRef(0);
@@ -464,6 +591,7 @@ export const RoyalMineBoard: React.FC<RoyalMineBoardProps> = ({
     }
     missionDoneRef.current = false;
     crushedRef.current = false;
+    clearedInCurrentRuleRef.current = 0;
     tileElsRef.current.clear();
     const firstRule = getStageRuleQueue(missionIndex)[0];
     activeRuleRef.current = firstRule;
@@ -511,17 +639,22 @@ export const RoyalMineBoard: React.FC<RoyalMineBoardProps> = ({
       }
 
       const remTargets = collapsed.flat().filter((t): t is GridTile => Boolean(t && t.isTarget)).length;
-      if (remTargets > 0) {
+      clearedInCurrentRuleRef.current += 1;
+      const switchQuota = getRuleSwitchQuota(prevMissionIdxRef.current);
+      const shouldSwitchEarly = remTargets > 0 && clearedInCurrentRuleRef.current >= switchQuota;
+
+      if (remTargets > 0 && !shouldSwitchEarly) {
         gridRef.current = collapsed;
         setGrid(collapsed);
         onTargetCleared(remTargets, clearedTotalRef.current);
         return;
       }
 
-      // Current shape type is 100% cleared, but other shape types remain on this stage's board!
-      // Keep ALL cleared cavities, falling hazards, and drill wall intact — just switch to the next shape type!
+      // Switch to a fresh question rule (either current shape type is 100% cleared,
+      // OR on higher stages the rapid-switch quota was reached!)
       const nextRule = findNextRuleForGrid(collapsed, prevMissionIdxRef.current, activeRuleRef.current.id);
-      if (nextRule) {
+      if (nextRule && (nextRule.id !== activeRuleRef.current.id || remTargets === 0)) {
+        clearedInCurrentRuleRef.current = 0;
         sound.playRescue(2);
         const retagged = applyRuleToGrid(collapsed, nextRule);
         activeRuleRef.current = nextRule;
@@ -535,7 +668,7 @@ export const RoyalMineBoard: React.FC<RoyalMineBoardProps> = ({
       } else {
         gridRef.current = collapsed;
         setGrid(collapsed);
-        onTargetCleared(0, clearedTotalRef.current);
+        onTargetCleared(remTargets, clearedTotalRef.current);
       }
     },
     [onMissionComplete, onTargetCleared]
