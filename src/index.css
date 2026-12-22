@@ -4536,61 +4536,91 @@ body {
   letter-spacing: 0.4px;
 }
 
-/* Ornate Medieval Battle Plaque Buttons (AI-generated iron/gold frames!) */
+/* Ornate Medieval Battle Plaque Buttons (Ultra-sharp 1200px 9-slice border-image — ZERO stretching!) */
 .hof-hub-btn,
 .royal-action-btn,
 .battle-code-copy-btn,
 .hof-submit-btn {
-  border: none !important;
-  background: url('/assets/ui/btn-gold.png') center / 100% 100% no-repeat !important;
+  background: transparent !important;
+  border: 0 solid transparent !important;
+  border-radius: 0 !important;
+  border-image-source: url('/assets/ui/btn-gold-wide.png') !important;
+  border-image-slice: 62 108 fill !important;
+  border-image-width: 15px 26px !important;
+  border-image-repeat: stretch !important;
   color: #291403 !important;
-  text-shadow: 0 1px 0 rgba(255, 246, 200, 0.65);
-  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.55) !important;
-  padding: 12px 18px !important;
+  text-shadow: 0 1px 0 rgba(255, 246, 200, 0.7);
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.55));
+  box-shadow: none !important;
+  padding: 11px 22px !important;
 }
 
 .royal-choice-btn,
 .battle-lobby-back,
 .battle-back-btn,
 .battle-cam-btn {
-  border: none !important;
-  background: url('/assets/ui/btn-iron.png') center / 100% 100% no-repeat !important;
+  background: transparent !important;
+  border: 0 solid transparent !important;
+  border-radius: 0 !important;
+  border-image-source: url('/assets/ui/btn-iron-wide.png') !important;
+  border-image-slice: 62 108 fill !important;
+  border-image-width: 11px 20px !important;
+  border-image-repeat: stretch !important;
   color: #f8fafc !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.48));
+  box-shadow: none !important;
 }
 
 .battle-cam-btn.is-mid {
-  background: url('/assets/ui/btn-gold.png') center / 100% 100% no-repeat !important;
+  border-image-source: url('/assets/ui/btn-gold-wide.png') !important;
   color: #291403 !important;
-  text-shadow: 0 1px 0 rgba(255, 246, 200, 0.65);
+  text-shadow: 0 1px 0 rgba(255, 246, 200, 0.7);
 }
 
 .mini-mode-btn.is-blue {
-  border: none !important;
-  background: url('/assets/ui/btn-blue.png') center / 100% 100% no-repeat !important;
+  background: transparent !important;
+  border: 0 solid transparent !important;
+  border-radius: 0 !important;
+  border-image-source: url('/assets/ui/btn-blue.png') !important;
+  border-image-slice: 56 80 fill !important;
+  border-image-width: 12px 18px !important;
+  border-image-repeat: stretch !important;
   color: #ffffff !important;
   text-shadow: 0 2px 3px rgba(0, 0, 0, 0.85);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.45) !important;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.48));
+  box-shadow: none !important;
   padding: 10px 8px !important;
 }
 
 .mini-mode-btn.is-red,
 .battle-join-submit {
-  border: none !important;
-  background: url('/assets/ui/btn-red.png') center / 100% 100% no-repeat !important;
+  background: transparent !important;
+  border: 0 solid transparent !important;
+  border-radius: 0 !important;
+  border-image-source: url('/assets/ui/btn-red.png') !important;
+  border-image-slice: 56 80 fill !important;
+  border-image-width: 12px 18px !important;
+  border-image-repeat: stretch !important;
   color: #ffffff !important;
   text-shadow: 0 2px 3px rgba(0, 0, 0, 0.85);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.45) !important;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.48));
+  box-shadow: none !important;
   padding: 10px 14px !important;
 }
 
 .mini-mode-btn.is-green {
-  border: none !important;
-  background: url('/assets/ui/btn-gold.png') center / 100% 100% no-repeat !important;
+  background: transparent !important;
+  border: 0 solid transparent !important;
+  border-radius: 0 !important;
+  border-image-source: url('/assets/ui/btn-gold.png') !important;
+  border-image-slice: 56 80 fill !important;
+  border-image-width: 12px 18px !important;
+  border-image-repeat: stretch !important;
   color: #291403 !important;
   text-shadow: 0 1px 0 rgba(255, 246, 200, 0.7);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.45) !important;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.48));
+  box-shadow: none !important;
   padding: 10px 8px !important;
 }
 
