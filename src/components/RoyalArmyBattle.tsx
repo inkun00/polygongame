@@ -139,8 +139,24 @@ interface FloatingDmg {
   maxLife: number;
 }
 
-// 4x Ultra-Wide Horizontal Scrollable Medieval Battlefield (5600 x 440, Left Royal Castle <-> Right Enemy Fortress!)
-const FIELD_W = 5600;
+interface WallDebris {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  rot: number;
+  vrot: number;
+  groundY: number;
+  color: string;
+  stroke: string;
+  life: number;
+  maxLife: number;
+}
+
+// 2x Wide Horizontal Scrollable Medieval Battlefield (2800 x 440, Left Royal Castle <-> Right Enemy Fortress!)
+const FIELD_W = 2800;
 const FIELD_H = 440;
 const KING_LINE_X = 212;
 const ENEMY_GOAL_X = FIELD_W - 212;
@@ -148,6 +164,7 @@ const LANE_MIN_Y = 150;
 const LANE_MAX_Y = 314;
 const DEATH_DURATION = 1.1;
 const ARTILLERY_DEPLOY_TIME = 1.45; // Seconds to unpack & aim cannon after moving!
+const ARTILLERY_MIN_RANGE = 115; // Minimum firing range: artillery cannot attack close-range enemies!
 const WALL_TARGET_RIGHT = -1; // Enemy / Guest fortress wall at x = ENEMY_GOAL_X
 const WALL_TARGET_LEFT = -2;  // Ally / Host royal castle wall at x = KING_LINE_X
 const SOLO_ALLY_WALL_HP = 120;
@@ -246,7 +263,7 @@ function getCounterMultiplier(attacker: UnitClass, defender: UnitClass): number 
 }
 
 /**
- * Walkable vertical corridor [minY, maxY] across the 4x ultra-wide 5600x440 horizontal cobblestone causeway:
+ * Walkable vertical corridor [minY, maxY] across the 2x wide 2800x440 horizontal cobblestone causeway:
  * - Left Royal Castle Gate opening (x < 245): y in [176, 286]
  * - Right Dark Fortress Gate opening (x > FIELD_W - 245): y in [176, 286]
  * - Main cobblestone battle road & arched stone bridges elsewhere: y in [150, 314]
@@ -487,6 +504,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const slashesRef = useRef<SlashArc[]>([]);
   const ringsRef = useRef<ShockRing[]>([]);
   const dustRef = useRef<DustPuff[]>([]);
+  const wallDebrisRef = useRef<WallDebris[]>([]);
+  const wallCollapseRef = useRef<{
+    side: 'left' | 'right';
+    timer: number;
+    duration: number;
+    burstIdx: number;
+  } | null>(null);
   const dmgTextsRef = useRef<FloatingDmg[]>([]);
   const hitstopRef = useRef(0);
   const shakeRef = useRef(0);
@@ -559,6 +583,42 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         maxLife: 0.42 + Math.random() * 0.28,
         r: 4 + Math.random() * 4.5,
         tint,
+      });
+    }
+  };
+
+  const spawnWallDebris = (
+    x: number,
+    y: number,
+    dirX: number,
+    isDarkFortress: boolean,
+    count = 6,
+    big = false
+  ) => {
+    const stoneColors = isDarkFortress
+      ? ['#475569', '#334155', '#64748b', '#1e293b', '#78350f']
+      : ['#cbd5e1', '#94a3b8', '#d6c7a9', '#b8a07a', '#92400e'];
+    for (let i = 0; i < count; i++) {
+      const spread = (Math.random() - 0.5) * 2;
+      const vx = dirX * (45 + Math.random() * (big ? 165 : 95)) + spread * (big ? 65 : 34);
+      const vy = -(big ? 115 + Math.random() * 175 : 65 + Math.random() * 110);
+      const w = big ? 7 + Math.random() * 10 : 4.5 + Math.random() * 5.5;
+      const h = big ? 5.5 + Math.random() * 8 : 3.5 + Math.random() * 4.5;
+      const color = stoneColors[Math.floor(Math.random() * stoneColors.length)];
+      wallDebrisRef.current.push({
+        x: x + (Math.random() - 0.5) * 18,
+        y: y + (Math.random() - 0.5) * (big ? 58 : 26),
+        vx,
+        vy,
+        w,
+        h,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 11,
+        groundY: Math.min(LANE_MAX_Y + 26, Math.max(LANE_MIN_Y + 20, y + 18 + Math.random() * 64)),
+        color,
+        stroke: isDarkFortress ? '#0f172a' : '#475569',
+        life: 0,
+        maxLife: big ? 1.15 + Math.random() * 0.65 : 0.72 + Math.random() * 0.42,
       });
     }
   };
@@ -683,33 +743,35 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     slashesRef.current = [];
     ringsRef.current = [];
     dustRef.current = [];
+    wallDebrisRef.current = [];
+    wallCollapseRef.current = null;
     dmgTextsRef.current = [];
 
     if (nextMode === 'solo') {
       const initial: Soldier[] = [];
       const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
       for (let i = 0; i < enemyClasses.length; i++) {
-        const ex = 2780 + Math.floor(i / 3) * 140 + (Math.random() - 0.5) * 28;
+        const ex = 1460 + Math.floor(i / 3) * 110 + (Math.random() - 0.5) * 28;
         const ey = 175 + (i % 3) * 56 + (Math.random() - 0.5) * 14;
         initial.push(makeSoldier('enemy', enemyClasses[i], ex, ey, false));
       }
-      initial.push(makeSoldier('ally', 'spearman', 2380, 188, false));
-      initial.push(makeSoldier('ally', 'spearman', 2380, 268, false));
-      initial.push(makeSoldier('ally', 'archer', 2280, 228, false));
-      initial.push(makeSoldier('ally', 'cavalry', 2460, 228, false));
+      initial.push(makeSoldier('ally', 'spearman', 1160, 188, false));
+      initial.push(makeSoldier('ally', 'spearman', 1160, 268, false));
+      initial.push(makeSoldier('ally', 'archer', 1080, 228, false));
+      initial.push(makeSoldier('ally', 'cavalry', 1240, 228, false));
       unitsRef.current = initial;
       enemiesRemainingToSpawnRef.current = STAGE_ENEMY_WAVES[0];
       setAllyCount(4);
       setEnemyCount(8 + STAGE_ENEMY_WAVES[0]);
     } else if (nextMode === 'pvp_host') {
-      // Symmetrical 1:1 PvP opening vanguard across the 5600px battlefield
+      // Symmetrical 1:1 PvP opening vanguard across the 2800px battlefield
       const initial: Soldier[] = [
-        makeSoldier('ally', 'spearman', 2360, 188, true),
-        makeSoldier('ally', 'spearman', 2360, 268, true),
-        makeSoldier('ally', 'archer', 2260, 228, true),
-        makeSoldier('enemy', 'spearman', FIELD_W - 2360, 188, true),
-        makeSoldier('enemy', 'spearman', FIELD_W - 2360, 268, true),
-        makeSoldier('enemy', 'archer', FIELD_W - 2260, 228, true),
+        makeSoldier('ally', 'spearman', 1140, 188, true),
+        makeSoldier('ally', 'spearman', 1140, 268, true),
+        makeSoldier('ally', 'archer', 1050, 228, true),
+        makeSoldier('enemy', 'spearman', FIELD_W - 1140, 188, true),
+        makeSoldier('enemy', 'spearman', FIELD_W - 1140, 268, true),
+        makeSoldier('enemy', 'archer', FIELD_W - 1050, 228, true),
       ];
       unitsRef.current = initial;
       enemiesRemainingToSpawnRef.current = 0;
@@ -977,18 +1039,24 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       }
 
       spawnSparks(wx, hitY, isRightWall ? '#fde047' : '#fb7185', attackerClass === 'artillery' ? 14 : 8);
-      spawnDust(wx, hitY + 8, attackerClass === 'artillery' ? 6 : 3, 'rgba(148, 163, 184, 0.7)');
+      spawnDust(wx, hitY + 8, attackerClass === 'artillery' ? 7 : 3, isRightWall ? 'rgba(100, 116, 139, 0.72)' : 'rgba(203, 213, 225, 0.72)');
+      spawnWallDebris(
+        wx,
+        hitY,
+        isRightWall ? -1 : 1,
+        isRightWall,
+        attackerClass === 'artillery' ? 12 : 4,
+        attackerClass === 'artillery'
+      );
       ringsRef.current.push({
         x: wx,
         y: hitY,
         life: 0,
         maxLife: 0.34,
-        maxR: attackerClass === 'artillery' ? 46 : 26,
+        maxR: attackerClass === 'artillery' ? 48 : 26,
         color: isRightWall ? '#fb923c' : '#ef4444',
       });
-      if (attackerClass === 'artillery') {
-        shakeRef.current = Math.max(shakeRef.current, 0.28);
-      }
+      shakeRef.current = Math.max(shakeRef.current, attackerClass === 'artillery' ? 0.34 : 0.08);
       dmgTextsRef.current.push({
         x: wx + (isRightWall ? -18 : 18),
         y: hitY - 18,
@@ -1320,11 +1388,17 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         if (Math.abs(u.squash) > 0.005) u.squash *= Math.pow(0.84, dt60);
         else u.squash = 0;
 
-        u.x += u.kbVx * rawDt;
-        u.y += u.kbVy * rawDt;
-        const kbDecay = Math.pow(0.82, dt60);
-        u.kbVx *= kbDecay;
-        u.kbVy *= kbDecay;
+        const isArtilleryDeploying = u.unitClass === 'artillery' && u.deployTimer > 0;
+        if (isArtilleryDeploying) {
+          u.kbVx = 0;
+          u.kbVy = 0;
+        } else {
+          u.x += u.kbVx * rawDt;
+          u.y += u.kbVy * rawDt;
+          const kbDecay = Math.pow(0.82, dt60);
+          u.kbVx *= kbDecay;
+          u.kbVy *= kbDecay;
+        }
 
         const [kbMinY, kbMaxY] = getWalkableYBounds(u.x);
         if (u.y < kbMinY) u.y = kbMinY;
@@ -1345,10 +1419,12 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         if (u.strikeTimer > 0) u.strikeTimer = Math.max(0, u.strikeTimer - rawDt);
         if (u.recoilTimer > 0) u.recoilTimer = Math.max(0, u.recoilTimer - rawDt);
 
-        // Artillery setup/deployment countdown before firing!
+        // Artillery setup/deployment countdown before firing — completely immobilized!
         if (u.unitClass === 'artillery' && u.deployTimer > 0) {
-          u.vx *= 0.65;
-          u.vy *= 0.65;
+          u.vx = 0;
+          u.vy = 0;
+          u.kbVx = 0;
+          u.kbVy = 0;
           u.deployTimer -= dt;
           if (u.deployTimer <= 0) {
             u.deployTimer = 0;
@@ -1364,7 +1440,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           if (u.windupTimer <= 0) {
             const wallTargetId = u.team === 'ally' ? WALL_TARGET_RIGHT : WALL_TARGET_LEFT;
             const wallX = u.team === 'ally' ? ENEMY_GOAL_X : KING_LINE_X;
-            const attackingWall = u.pendingTargetId === wallTargetId && Math.abs(wallX - u.x) <= st.range + 34;
+            const minRange = u.unitClass === 'artillery' ? ARTILLERY_MIN_RANGE : 0;
+            const wallDist = Math.abs(wallX - u.x);
+            const attackingWall = u.pendingTargetId === wallTargetId && wallDist >= minRange && wallDist <= st.range + 34;
 
             if (attackingWall) {
               u.pendingTargetId = null;
@@ -1415,15 +1493,17 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             }
 
             const reach = st.range + 22;
-            let target = units.find(
-              (t) => t.id === u.pendingTargetId && !t.dying && Math.hypot(t.x - u.x, t.y - u.y) <= reach
-            );
+            let target = units.find((t) => {
+              if (t.id !== u.pendingTargetId || t.dying) return false;
+              const td = Math.hypot(t.x - u.x, t.y - u.y);
+              return td >= minRange && td <= reach;
+            });
             if (!target) {
               let bestD = reach;
               for (const cand of units) {
                 if (cand.dying || cand.team === u.team) continue;
                 const cd = Math.hypot(cand.x - u.x, cand.y - u.y);
-                if (cd < bestD) {
+                if (cd >= minRange && cd < bestD) {
                   bestD = cd;
                   target = cand;
                 }
@@ -1497,7 +1577,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           continue;
         }
 
-        // Target acquisition (strictly prioritize in-range targets!)
+        // Target acquisition (strictly prioritize in-range targets; artillery ignores close-range dead-zone!)
+        const minRange = u.unitClass === 'artillery' ? ARTILLERY_MIN_RANGE : 0;
+        let hasCloseThreat = false;
         let target: Soldier | null = null;
         let bestScore = Infinity;
         let bestDist = Infinity;
@@ -1505,6 +1587,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           const other = units[j];
           if (other.dying || other.team === u.team) continue;
           const d = Math.hypot(other.x - u.x, other.y - u.y);
+          if (minRange > 0 && d < minRange) {
+            hasCloseThreat = true;
+            continue; // Artillery cannot target or attack close-range enemies!
+          }
           const inRange = d <= st.range;
           const bonus = st.strongVs.includes(other.unitClass) ? 0.78 : 1.0;
           const sc = (inRange ? 0 : 10000) + d * bonus;
@@ -1527,9 +1613,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           u.vx *= 0.72;
           u.vy *= 0.72;
 
-          // Artillery MUST complete setup/deployment before firing after moving!
+          // Artillery MUST complete setup/deployment before firing after moving (immobilized while setting up)!
           if (u.unitClass === 'artillery' && !u.deployed) {
             u.deployTimer = ARTILLERY_DEPLOY_TIME;
+            u.vx = 0;
+            u.vy = 0;
+            u.kbVx = 0;
+            u.kbVy = 0;
             continue;
           }
 
@@ -1538,7 +1628,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             u.windupTimer = st.windup;
             u.pendingTargetId = target.id;
           }
-        } else if (distToWall <= st.range + 22) {
+        } else if (distToWall <= st.range + 22 && distToWall >= minRange) {
           // Attack the opponent's castle wall!
           u.inCombat = true;
           u.aimX = u.team === 'ally' ? 1 : -1;
@@ -1548,6 +1638,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
           if (u.unitClass === 'artillery' && !u.deployed) {
             u.deployTimer = ARTILLERY_DEPLOY_TIME;
+            u.vx = 0;
+            u.vy = 0;
+            u.kbVx = 0;
+            u.kbVy = 0;
             continue;
           }
 
@@ -1556,6 +1650,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             u.windupTimer = st.windup;
             u.pendingTargetId = wallTargetId;
           }
+        } else if (u.unitClass === 'artillery' && hasCloseThreat) {
+          // Enemy is inside artillery's minimum firing range — cannot attack close enemies!
+          u.inCombat = false;
+          u.vx = 0;
+          u.vy = 0;
         } else if (target && bestDist < 280) {
           u.inCombat = false;
           if (u.unitClass === 'artillery') u.deployed = false; // Must re-deploy after rolling forward!
@@ -1609,13 +1708,16 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         }
       }
 
-      // Soft unit separation
+      // Soft unit separation (deploying artillery stays completely locked in place!)
       for (let i = 0; i < units.length; i++) {
         const a = units[i];
         if (a.dying) continue;
+        const aLocked = a.unitClass === 'artillery' && a.deployTimer > 0;
         for (let j = i + 1; j < units.length; j++) {
           const b = units[j];
           if (b.dying) continue;
+          const bLocked = b.unitClass === 'artillery' && b.deployTimer > 0;
+          if (aLocked && bLocked) continue;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const d = Math.hypot(dx, dy);
@@ -1624,14 +1726,20 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             const push = (minD - d) * 0.25;
             const nx = dx / d;
             const ny = dy / d;
-            a.x -= nx * push;
-            a.y -= ny * push;
-            b.x += nx * push;
-            b.y += ny * push;
-            const [aMin, aMax] = getWalkableYBounds(a.x);
-            a.y = Math.max(aMin, Math.min(aMax, a.y));
-            const [bMin, bMax] = getWalkableYBounds(b.x);
-            b.y = Math.max(bMin, Math.min(bMax, b.y));
+            if (!aLocked) {
+              const aPush = bLocked ? push * 2 : push;
+              a.x -= nx * aPush;
+              a.y -= ny * aPush;
+              const [aMin, aMax] = getWalkableYBounds(a.x);
+              a.y = Math.max(aMin, Math.min(aMax, a.y));
+            }
+            if (!bLocked) {
+              const bPush = aLocked ? push * 2 : push;
+              b.x += nx * bPush;
+              b.y += ny * bPush;
+              const [bMin, bMax] = getWalkableYBounds(b.x);
+              b.y = Math.max(bMin, Math.min(bMax, b.y));
+            }
           }
         }
       }
@@ -1694,77 +1802,117 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           }
         }
 
-        if (isPvpHost) {
-          if (enemyWallHpRef.current <= 0) {
-            doneRef.current = true;
-            const winScore = scoreRef.current + 300;
-            p2pRef.current?.send({
-              type: 'match_over',
-              winner: 'host',
-              hostScore: winScore,
-              guestScore: guestScoreRef.current,
-              hostBreak: 1,
-              guestBreak: 0,
-            });
-            sound.playVictory();
-            onComplete(winScore, mistakesRef.current);
-          } else if (allyWallHpRef.current <= 0) {
-            doneRef.current = true;
-            p2pRef.current?.send({
-              type: 'match_over',
-              winner: 'guest',
-              hostScore: scoreRef.current,
-              guestScore: guestScoreRef.current + 300,
-              hostBreak: 0,
-              guestBreak: 1,
-            });
-            sound.playDefeat();
-            onDefeat(scoreRef.current, mistakesRef.current);
-          }
-        } else if (allyWallHpRef.current <= 0) {
-          doneRef.current = true;
-          sound.playDefeat();
-          onDefeat(scoreRef.current, mistakesRef.current);
-        } else if (enemyWallHpRef.current <= 0) {
-          // Enemy Fortress Wall Demolished -> Advance to NEXT STAGE!
-          const nextSt = battleStageRef.current + 1;
-          battleStageRef.current = nextSt;
-          setBattleStage(nextSt);
-          setScore((s) => s + 350 + (nextSt - 1) * 80);
-          sound.playVictory();
-          const nextEnemyMax = getSoloEnemyWallMaxHp(nextSt);
-          allyWallHpRef.current = SOLO_ALLY_WALL_HP;
-          allyWallMaxHpRef.current = SOLO_ALLY_WALL_HP;
-          enemyWallHpRef.current = nextEnemyMax;
-          enemyWallMaxHpRef.current = nextEnemyMax;
-          setAllyWallHp(SOLO_ALLY_WALL_HP);
-          setEnemyWallHp(nextEnemyMax);
-          setEnemyWallMaxHp(nextEnemyMax);
+        const startWallCollapse = (side: 'left' | 'right') => {
+          if (wallCollapseRef.current) return;
+          wallCollapseRef.current = { side, timer: 0, duration: 1.45, burstIdx: 0 };
+          const wx = side === 'right' ? ENEMY_GOAL_X : KING_LINE_X;
+          const isDark = side === 'right';
+          shakeRef.current = Math.max(shakeRef.current, 0.78);
+          spawnWallDebris(wx, 225, isDark ? -1 : 1, isDark, 32, true);
+          spawnDust(wx, 240, 14, isDark ? 'rgba(71, 85, 105, 0.82)' : 'rgba(203, 213, 225, 0.82)');
+          spawnSparks(wx, 215, '#fb923c', 26);
+          ringsRef.current.push({ x: wx, y: 225, life: 0, maxLife: 0.58, maxR: 96, color: '#f97316' });
+          ringsRef.current.push({ x: wx, y: 205, life: 0, maxLife: 0.44, maxR: 64, color: '#fde047' });
+          scrollToX(wx);
+          if (side === 'right') sound.playVictory();
+          else sound.playDefeat();
+        };
 
-          const nextWave: Soldier[] = [];
-          const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
-          for (let k = 0; k < enemyClasses.length; k++) {
-            const ex = 2900 + Math.floor(k / 3) * 140 + (Math.random() - 0.5) * 28;
-            const ey = 175 + (k % 3) * 56 + (Math.random() - 0.5) * 12;
-            nextWave.push(makeSoldier('enemy', enemyClasses[k], ex, ey));
+        if (!wallCollapseRef.current) {
+          if (enemyWallHpRef.current <= 0) {
+            startWallCollapse('right');
+          } else if (allyWallHpRef.current <= 0) {
+            startWallCollapse('left');
           }
-          nextWave.push(makeSoldier('ally', 'spearman', 2380, 188));
-          nextWave.push(makeSoldier('ally', 'spearman', 2380, 268));
-          nextWave.push(makeSoldier('ally', 'archer', 2280, 228));
-          nextWave.push(makeSoldier('ally', 'cavalry', 2460, 228));
-          unitsRef.current = nextWave;
-          projectilesRef.current = [];
-          enemiesRemainingToSpawnRef.current = 14 + (nextSt - 1) * 4;
-          if (refillTimerRef.current) {
-            window.clearInterval(refillTimerRef.current);
-            refillTimerRef.current = null;
+        }
+
+        if (wallCollapseRef.current) {
+          const col = wallCollapseRef.current;
+          col.timer += rawDt;
+          const wx = col.side === 'right' ? ENEMY_GOAL_X : KING_LINE_X;
+          const isDark = col.side === 'right';
+          const nextBurstAt = (col.burstIdx + 1) * 0.28;
+          if (col.burstIdx < 4 && col.timer >= nextBurstAt) {
+            col.burstIdx++;
+            shakeRef.current = Math.max(shakeRef.current, 0.35);
+            spawnWallDebris(wx, 185 + col.burstIdx * 24, isDark ? -1 : 1, isDark, 14, true);
+            spawnDust(wx, 250, 9, isDark ? 'rgba(51, 65, 85, 0.8)' : 'rgba(186, 178, 160, 0.8)');
+            spawnSparks(wx, 200 + col.burstIdx * 16, '#fde047', 12);
           }
-          setRefillSec(0);
-          setTiles(createBattleTiles());
-          flashBanner(`적 성벽 함락! STAGE ${nextSt} 돌입 (적 성벽 내구도 ${nextEnemyMax})!`, 2800);
-          if (scrollWrapRef.current) {
-            const el = scrollWrapRef.current;
-            el.scrollLeft = Math.max(0, FIELD_W * 0.48 - el.clientWidth * 0.5);
+
+          if (col.timer >= col.duration) {
+            const collapsedSide = col.side;
+            wallCollapseRef.current = null;
+            if (isPvpHost) {
+              if (collapsedSide === 'right') {
+                doneRef.current = true;
+                const winScore = scoreRef.current + 300;
+                p2pRef.current?.send({
+                  type: 'match_over',
+                  winner: 'host',
+                  hostScore: winScore,
+                  guestScore: guestScoreRef.current,
+                  hostBreak: 1,
+                  guestBreak: 0,
+                });
+                onComplete(winScore, mistakesRef.current);
+              } else {
+                doneRef.current = true;
+                p2pRef.current?.send({
+                  type: 'match_over',
+                  winner: 'guest',
+                  hostScore: scoreRef.current,
+                  guestScore: guestScoreRef.current + 300,
+                  hostBreak: 0,
+                  guestBreak: 1,
+                });
+                onDefeat(scoreRef.current, mistakesRef.current);
+              }
+            } else if (collapsedSide === 'left') {
+              doneRef.current = true;
+              onDefeat(scoreRef.current, mistakesRef.current);
+            } else {
+              // Enemy Fortress Wall Demolished -> Advance to NEXT STAGE!
+              const nextSt = battleStageRef.current + 1;
+              battleStageRef.current = nextSt;
+              setBattleStage(nextSt);
+              setScore((s) => s + 350 + (nextSt - 1) * 80);
+              const nextEnemyMax = getSoloEnemyWallMaxHp(nextSt);
+              allyWallHpRef.current = SOLO_ALLY_WALL_HP;
+              allyWallMaxHpRef.current = SOLO_ALLY_WALL_HP;
+              enemyWallHpRef.current = nextEnemyMax;
+              enemyWallMaxHpRef.current = nextEnemyMax;
+              setAllyWallHp(SOLO_ALLY_WALL_HP);
+              setEnemyWallHp(nextEnemyMax);
+              setEnemyWallMaxHp(nextEnemyMax);
+
+              const nextWave: Soldier[] = [];
+              const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
+              for (let k = 0; k < enemyClasses.length; k++) {
+                const ex = 1540 + Math.floor(k / 3) * 110 + (Math.random() - 0.5) * 28;
+                const ey = 175 + (k % 3) * 56 + (Math.random() - 0.5) * 12;
+                nextWave.push(makeSoldier('enemy', enemyClasses[k], ex, ey));
+              }
+              nextWave.push(makeSoldier('ally', 'spearman', 1160, 188));
+              nextWave.push(makeSoldier('ally', 'spearman', 1160, 268));
+              nextWave.push(makeSoldier('ally', 'archer', 1080, 228));
+              nextWave.push(makeSoldier('ally', 'cavalry', 1240, 228));
+              unitsRef.current = nextWave;
+              projectilesRef.current = [];
+              wallDebrisRef.current = [];
+              enemiesRemainingToSpawnRef.current = 14 + (nextSt - 1) * 4;
+              if (refillTimerRef.current) {
+                window.clearInterval(refillTimerRef.current);
+                refillTimerRef.current = null;
+              }
+              setRefillSec(0);
+              setTiles(createBattleTiles());
+              flashBanner(`적 성벽 함락! STAGE ${nextSt} 돌입 (적 성벽 내구도 ${nextEnemyMax})!`, 2800);
+              if (scrollWrapRef.current) {
+                const el = scrollWrapRef.current;
+                el.scrollLeft = Math.max(0, FIELD_W * 0.48 - el.clientWidth * 0.5);
+              }
+            }
           }
         }
 
@@ -1847,12 +1995,229 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       // === RENDER 1400 x 440 HORIZONTAL BATTLEFIELD ===
       ctx.clearRect(0, 0, FIELD_W, FIELD_H);
 
-      // Castle Wall Defense Lines + Live Wall Durability HP Bars on BOTH Gates!
+      // Physical Fortified Stone Castle Wall & Gatehouse with Progressive Cracks, Fire & Crumbling Collapse!
+      const drawCastleWallStructure = (
+        wx: number,
+        hp: number,
+        maxHp: number,
+        isDark: boolean,
+        flash: number,
+        collapseT: number
+      ) => {
+        const pct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+        const dmg = 1 - pct;
+        const wallTop = 132;
+        const wallBot = 330;
+        const wallH = wallBot - wallTop;
+        const wallW = 30;
+        const shudderX = flash > 0 ? Math.sin(now * 0.09) * 4.5 * (flash / 0.24) : 0;
+        const sinkY = collapseT > 0 ? collapseT * collapseT * 135 : 0;
+        const tilt = collapseT > 0 ? (isDark ? 0.28 : -0.28) * collapseT * collapseT : 0;
+
+        ctx.save();
+        ctx.translate(wx + shudderX, wallBot);
+        ctx.rotate(tilt);
+        ctx.translate(0, -wallBot + sinkY);
+
+        // Ground rubble pile when heavily damaged or collapsing
+        if (dmg > 0.35 || collapseT > 0) {
+          const rubbleScale = Math.min(1, dmg * 0.75 + collapseT * 0.95);
+          ctx.save();
+          ctx.translate(0, -sinkY); // Rubble stays grounded!
+          ctx.fillStyle = isDark ? 'rgba(30, 41, 59, 0.9)' : 'rgba(148, 163, 184, 0.9)';
+          for (let r = -3; r <= 3; r++) {
+            const rx = r * 9 * rubbleScale;
+            const ry = wallBot - 4 - Math.abs(r % 2) * 5;
+            ctx.beginPath();
+            ctx.ellipse(rx, ry, 10 * rubbleScale, 5.5 * rubbleScale, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        if (collapseT < 0.96) {
+          ctx.globalAlpha = Math.max(0, 1 - Math.max(0, collapseT - 0.45) * 1.9);
+
+          // Ground contact shadow
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+          ctx.beginPath();
+          ctx.ellipse(0, wallBot + 4, 24, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Main stone masonry wall body
+          const stoneGrad = ctx.createLinearGradient(-wallW / 2, wallTop, wallW / 2, wallBot);
+          if (isDark) {
+            stoneGrad.addColorStop(0, '#475569');
+            stoneGrad.addColorStop(0.5, '#334155');
+            stoneGrad.addColorStop(1, '#1e293b');
+          } else {
+            stoneGrad.addColorStop(0, '#e2d6bc');
+            stoneGrad.addColorStop(0.5, '#bfb091');
+            stoneGrad.addColorStop(1, '#8c7d62');
+          }
+          ctx.fillStyle = stoneGrad;
+          ctx.fillRect(-wallW / 2, wallTop, wallW, wallH);
+
+          // Stone block mortar seams
+          ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.72)' : 'rgba(92, 76, 54, 0.55)';
+          ctx.lineWidth = 1.4;
+          const rows = 9;
+          const rowH = wallH / rows;
+          for (let r = 0; r <= rows; r++) {
+            const y = wallTop + r * rowH;
+            ctx.beginPath();
+            ctx.moveTo(-wallW / 2, y);
+            ctx.lineTo(wallW / 2, y);
+            ctx.stroke();
+            if (r < rows) {
+              const splitX = r % 2 === 0 ? -4 : 5;
+              ctx.beginPath();
+              ctx.moveTo(splitX, y);
+              ctx.lineTo(splitX, y + rowH);
+              ctx.stroke();
+            }
+          }
+
+          // Top crenellated stone battlements (merlons)
+          const merlonW = 10;
+          const merlonH = 12;
+          for (let m = -1; m <= 1; m++) {
+            if (dmg > 0.55 && m === 0) continue; // Center merlon blasted off!
+            if (dmg > 0.78 && m === -1) continue; // Side merlon blasted off!
+            ctx.fillStyle = isDark ? '#64748b' : '#ede4cf';
+            ctx.fillRect(m * 11 - merlonW / 2, wallTop - merlonH, merlonW, merlonH);
+            ctx.strokeStyle = isDark ? '#0f172a' : '#6b5c43';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(m * 11 - merlonW / 2, wallTop - merlonH, merlonW, merlonH);
+          }
+
+          // Heavy reinforced oak & iron gate in the center of the wall
+          const gateTop = 186;
+          const gateH = 92;
+          const gateW = 20;
+          ctx.fillStyle = isDark ? '#3b1d14' : '#6d3f1f';
+          ctx.fillRect(-gateW / 2, gateTop, gateW, gateH);
+          ctx.strokeStyle = isDark ? '#94a3b8' : '#f59e0b';
+          ctx.lineWidth = 2.2;
+          ctx.strokeRect(-gateW / 2, gateTop, gateW, gateH);
+          // Horizontal iron bands across the wooden gate
+          ctx.fillStyle = isDark ? '#64748b' : '#b45309';
+          ctx.fillRect(-gateW / 2, gateTop + 18, gateW, 5);
+          ctx.fillRect(-gateW / 2, gateTop + 44, gateW, 5);
+          ctx.fillRect(-gateW / 2, gateTop + 70, gateW, 5);
+
+          // Progressive jagged masonry cracks & broken breach holes!
+          if (dmg > 0.14) {
+            ctx.strokeStyle = '#090d16';
+            ctx.lineWidth = 1.6 + dmg * 2.2;
+            ctx.beginPath();
+            ctx.moveTo(-wallW / 2 + 2, wallTop + 26);
+            ctx.lineTo(-2, wallTop + 44);
+            ctx.lineTo(6, wallTop + 62);
+            ctx.lineTo(-5, wallTop + 88);
+            ctx.stroke();
+          }
+          if (dmg > 0.36) {
+            ctx.strokeStyle = '#090d16';
+            ctx.lineWidth = 2.0 + dmg * 2.4;
+            ctx.beginPath();
+            ctx.moveTo(wallW / 2 - 2, wallTop + 104);
+            ctx.lineTo(1, wallTop + 124);
+            ctx.lineTo(-8, wallTop + 148);
+            ctx.lineTo(5, wallTop + 174);
+            ctx.stroke();
+            // Dark jagged breach notch in masonry
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.moveTo(-wallW / 2, wallTop + 34);
+            ctx.lineTo(-3, wallTop + 44);
+            ctx.lineTo(-8, wallTop + 58);
+            ctx.lineTo(-wallW / 2, wallTop + 62);
+            ctx.closePath();
+            ctx.fill();
+          }
+          if (dmg > 0.62) {
+            // Major breach hole through gate + flickering siege flames!
+            ctx.fillStyle = '#090d16';
+            ctx.beginPath();
+            ctx.moveTo(wallW / 2, wallTop + 110);
+            ctx.lineTo(0, wallTop + 122);
+            ctx.lineTo(5, wallTop + 144);
+            ctx.lineTo(wallW / 2, wallTop + 150);
+            ctx.closePath();
+            ctx.fill();
+
+            // Flickering fire & embers on battered ramparts
+            const flick = Math.sin(now * 0.022 + wx) * 4;
+            const flames = [
+              { fx: -6, fy: wallTop + 48, r: 9 + dmg * 6 },
+              { fx: 5, fy: wallTop + 132, r: 10 + dmg * 7 },
+              { fx: 0, fy: wallTop + 8, r: 8 + dmg * 5 },
+            ];
+            for (const fl of flames) {
+              const fg = ctx.createRadialGradient(fl.fx, fl.fy, 1, fl.fx, fl.fy - 6 + flick * 0.4, fl.r + 6);
+              fg.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+              fg.addColorStop(0.45, 'rgba(249, 115, 22, 0.82)');
+              fg.addColorStop(1, 'rgba(220, 38, 38, 0)');
+              ctx.fillStyle = fg;
+              ctx.beginPath();
+              ctx.arc(fl.fx, fl.fy - 4 + flick * 0.3, fl.r + 5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+
+          // Outer architectural border + hit flash highlight
+          ctx.strokeStyle = flash > 0 ? '#fef08a' : isDark ? '#0f172a' : '#5c4b32';
+          ctx.lineWidth = flash > 0 ? 3.2 : 2;
+          ctx.strokeRect(-wallW / 2, wallTop, wallW, wallH);
+          if (flash > 0) {
+            ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(0.42, flash * 1.6)})`;
+            ctx.fillRect(-wallW / 2, wallTop, wallW, wallH);
+          }
+        }
+        ctx.restore();
+      };
+
+      const leftCollapseT =
+        wallCollapseRef.current?.side === 'left'
+          ? Math.min(1, wallCollapseRef.current.timer / wallCollapseRef.current.duration)
+          : 0;
+      const rightCollapseT =
+        wallCollapseRef.current?.side === 'right'
+          ? Math.min(1, wallCollapseRef.current.timer / wallCollapseRef.current.duration)
+          : 0;
+
+      // Ambient dark smoke rising from heavily damaged walls
+      if (allyWallHpRef.current < allyWallMaxHpRef.current * 0.55 && Math.random() < 0.16) {
+        spawnDust(KING_LINE_X, 168 + Math.random() * 95, 1, 'rgba(51, 65, 85, 0.58)');
+      }
+      if (enemyWallHpRef.current < enemyWallMaxHpRef.current * 0.55 && Math.random() < 0.16) {
+        spawnDust(ENEMY_GOAL_X, 168 + Math.random() * 95, 1, 'rgba(30, 41, 59, 0.62)');
+      }
+
+      drawCastleWallStructure(
+        KING_LINE_X,
+        allyWallHpRef.current,
+        allyWallMaxHpRef.current,
+        false,
+        leftWallFlashRef.current,
+        leftCollapseT
+      );
+      drawCastleWallStructure(
+        ENEMY_GOAL_X,
+        enemyWallHpRef.current,
+        enemyWallMaxHpRef.current,
+        true,
+        rightWallFlashRef.current,
+        rightCollapseT
+      );
+
+      // Live Wall Durability HP Bars above BOTH Fortified Gatehouses!
       const drawWallHpBar = (wx: number, hp: number, maxHp: number, label: string, color: string, flash: number) => {
-        const bw = 114;
+        const bw = 116;
         const bh = 12;
         const bx = wx - bw / 2;
-        const by = 112;
+        const by = 102;
         ctx.save();
         ctx.fillStyle = flash > 0 ? 'rgba(254, 240, 138, 0.95)' : 'rgba(15, 23, 42, 0.92)';
         ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
@@ -1872,23 +2237,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         ctx.fillText(txt, wx, by - 6);
         ctx.restore();
       };
-
-      ctx.save();
-      ctx.strokeStyle = leftWallFlashRef.current > 0 ? '#ffffff' : dangerRef.current ? 'rgba(239, 68, 68, 0.92)' : 'rgba(56, 189, 248, 0.65)';
-      ctx.lineWidth = leftWallFlashRef.current > 0 ? 5 : 3;
-      ctx.setLineDash([10, 7]);
-      ctx.beginPath();
-      ctx.moveTo(KING_LINE_X, LANE_MIN_Y - 12);
-      ctx.lineTo(KING_LINE_X, LANE_MAX_Y + 12);
-      ctx.stroke();
-
-      ctx.strokeStyle = rightWallFlashRef.current > 0 ? '#ffffff' : 'rgba(251, 113, 133, 0.85)';
-      ctx.lineWidth = rightWallFlashRef.current > 0 ? 5 : 3;
-      ctx.beginPath();
-      ctx.moveTo(ENEMY_GOAL_X, LANE_MIN_Y - 12);
-      ctx.lineTo(ENEMY_GOAL_X, LANE_MAX_Y + 12);
-      ctx.stroke();
-      ctx.restore();
 
       drawWallHpBar(KING_LINE_X, allyWallHpRef.current, allyWallMaxHpRef.current, isPvpHost || isPvpGuest ? '호스트 성벽' : '왕의 성벽', '#38bdf8', leftWallFlashRef.current);
       drawWallHpBar(ENEMY_GOAL_X, enemyWallHpRef.current, enemyWallMaxHpRef.current, isPvpHost || isPvpGuest ? '게스트 성벽' : '적군 성벽', '#ef4444', rightWallFlashRef.current);
@@ -2020,6 +2368,36 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         nextSparks.push(sp);
       }
       sparksRef.current = nextSparks;
+
+      // Physical bouncing stone masonry & timber wall debris!
+      const nextDebris: WallDebris[] = [];
+      for (const db of wallDebrisRef.current) {
+        db.life += rawDt;
+        if (db.life >= db.maxLife) continue;
+        db.vy += 540 * rawDt;
+        db.x += db.vx * rawDt;
+        db.y += db.vy * rawDt;
+        db.rot += db.vrot * rawDt;
+        if (db.y >= db.groundY) {
+          db.y = db.groundY;
+          db.vy = -Math.abs(db.vy) * 0.36;
+          db.vx *= 0.62;
+          db.vrot *= 0.55;
+        }
+        const fade = db.life > db.maxLife * 0.7 ? 1 - (db.life - db.maxLife * 0.7) / (db.maxLife * 0.3) : 1;
+        ctx.save();
+        ctx.translate(db.x, db.y);
+        ctx.rotate(db.rot);
+        ctx.globalAlpha = Math.max(0, Math.min(1, fade));
+        ctx.fillStyle = db.color;
+        ctx.strokeStyle = db.stroke;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(-db.w / 2, -db.h / 2, db.w, db.h);
+        ctx.strokeRect(-db.w / 2, -db.h / 2, db.w, db.h);
+        ctx.restore();
+        nextDebris.push(db);
+      }
+      wallDebrisRef.current = nextDebris;
 
       // Floating damage & counter callouts
       const nextDmgs: FloatingDmg[] = [];
@@ -2426,7 +2804,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             className="battle-h-world"
             style={{ width: `${FIELD_W}px`, height: `${FIELD_H}px` }}
           >
-            <img src="/assets/battlefield-horiz-4x-bg.jpg" alt="" className="battle-map-img" draggable={false} />
+            <img src="/assets/battlefield-horiz-2x-bg.jpg" alt="" className="battle-map-img" draggable={false} />
             <div className="battle-east-pill">
               {isPvp ? `게스트 성벽 HP ${enemyWallHp}/${enemyWallMaxHp}` : `적군 성벽 HP ${enemyWallHp}/${enemyWallMaxHp}`}
             </div>
