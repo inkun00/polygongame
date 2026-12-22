@@ -23,7 +23,7 @@ function formatDate(iso: string): string {
 }
 
 export const HallOfFameModal: React.FC<Props> = ({
-  initialMode = 'mine',
+  initialMode = 'acid',
   highlightEntryId = null,
   onClose,
 }) => {

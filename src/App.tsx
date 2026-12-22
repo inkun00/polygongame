@@ -7,7 +7,6 @@ import { PolygonQuizMode } from './components/PolygonQuizMode';
 import { RoyalAcidDrain } from './components/RoyalAcidDrain';
 import { RoyalArmyBattle } from './components/RoyalArmyBattle';
 import { RoyalIceBridge } from './components/RoyalIceBridge';
-import { RoyalMineBoard } from './components/RoyalMineBoard';
 import { RoyalMonsterDoor } from './components/RoyalMonsterDoor';
 import { RoyalPatternBlocks } from './components/RoyalPatternBlocks';
 import { sound } from './game/audio';
@@ -16,25 +15,22 @@ import {
   submitHallOfFameEntry,
   type HallOfFameMode,
 } from './game/supabase';
-import type { DifficultyMode, GamePhase } from './game/types';
+import type { GamePhase } from './game/types';
 
-type ActiveGame = HallOfFameMode;
+type ActiveGame = Exclude<HallOfFameMode, 'mine'>;
 
 export default function App() {
   const [phase, setPhase] = useState<GamePhase>('title');
-  const [activeGame, setActiveGame] = useState<ActiveGame>('mine');
-  const [mode, setMode] = useState<DifficultyMode>('basic');
-  const [missionIndex, setMissionIndex] = useState(0);
-  const [clearedTiles, setClearedTiles] = useState(0);
+  const [activeGame, setActiveGame] = useState<ActiveGame>('acid');
   const [score, setScore] = useState(0);
   const [mistakes, setMistakes] = useState(0);
   const [toast, setToast] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
   const [muted, setMuted] = useState(false);
   const [introPending, setIntroPending] = useState(false);
 
-  // Hall of Fame (Supabase TOP 10) state
+  // Hall of Fame (TOP 10) state
   const [hofOpen, setHofOpen] = useState(false);
-  const [hofMode, setHofMode] = useState<HallOfFameMode>('mine');
+  const [hofMode, setHofMode] = useState<HallOfFameMode>('acid');
   const [hofHighlightId, setHofHighlightId] = useState<string | null>(null);
   const [top10Eligible, setTop10Eligible] = useState(false);
   const [top10Rank, setTop10Rank] = useState(0);
@@ -46,18 +42,10 @@ export default function App() {
   const particlesRef = useRef<ParticleCanvasHandle | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const phaseRef = useRef<GamePhase>(phase);
-  const clearedTilesRef = useRef(0);
-  const mistakesRef = useRef(0);
 
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
-  useEffect(() => {
-    clearedTilesRef.current = clearedTiles;
-  }, [clearedTiles]);
-  useEffect(() => {
-    mistakesRef.current = mistakes;
-  }, [mistakes]);
 
   useEffect(() => {
     return () => {
@@ -74,7 +62,7 @@ export default function App() {
   useEffect(() => {
     setToast(null);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-  }, [phase, missionIndex, activeGame]);
+  }, [phase, activeGame]);
 
   const resetHofPrompt = () => {
     setTop10Eligible(false);
@@ -128,21 +116,7 @@ export default function App() {
     setHofOpen(true);
   };
 
-  const startMine = (chosenMode: DifficultyMode) => {
-    sound.unlock();
-    sound.playClick();
-    resetHofPrompt();
-    setActiveGame('mine');
-    setMode(chosenMode);
-    setMissionIndex(0);
-    setClearedTiles(0);
-    setScore(0);
-    setMistakes(0);
-    setIntroPending(true);
-    setPhase('playing');
-  };
-
-  const startSubgame = (game: Exclude<ActiveGame, 'mine'>) => {
+  const startSubgame = (game: ActiveGame) => {
     sound.unlock();
     sound.playClick();
     resetHofPrompt();
@@ -164,23 +138,6 @@ export default function App() {
     setMistakes((m) => m + 1);
     showToast(`⚠️ ${reason}`, 'err');
   }, [showToast]);
-
-  const handleMissionComplete = useCallback(() => {
-    sound.playRescue(2);
-    const nextStage = missionIndex + 2;
-    setScore((s) => s + 300 + missionIndex * 80);
-    setMissionIndex((prev) => prev + 1);
-    showToast(`STAGE ${missionIndex + 1} 돌파! STAGE ${nextStage} — 위협 속도가 더 빨라집니다!`, 'ok');
-  }, [missionIndex, showToast]);
-
-  const handleKingCrushed = useCallback(() => {
-    if (phaseRef.current !== 'playing') return;
-    const mineFinalScore = clearedTilesRef.current * 100;
-    setScore(mineFinalScore);
-    sound.playDefeat();
-    setPhase('defeat');
-    evaluateTop10('mine', mineFinalScore, mistakesRef.current);
-  }, [evaluateTop10]);
 
   const handleSubgameComplete = useCallback(
     (finalScore: number, finalMistakes: number) => {
@@ -223,7 +180,7 @@ export default function App() {
             <button
               type="button"
               className="util-btn util-btn--hof"
-              onClick={() => openHallOfFame(phase === 'title' ? 'mine' : activeGame)}
+              onClick={() => openHallOfFame(phase === 'title' ? 'acid' : activeGame)}
               title="명예의 전당 (TOP 10)"
             >
               <GameIcon name="trophy" size={20} alt="명예의 전당" />
@@ -246,23 +203,6 @@ export default function App() {
               <h1 className="game-title">다각형 왕국 구출작전</h1>
 
               <div className="mode-cards">
-                <div className="mode-group-box">
-                  <div className="mode-group-title">
-                    <GameIcon name="mine" size={18} /> 광산 드릴 구출
-                  </div>
-                  <div className="mode-row-3">
-                    <button type="button" className="mini-mode-btn is-blue" onClick={() => startMine('basic')}>
-                      기본 도전
-                    </button>
-                    <button type="button" className="mini-mode-btn is-red" onClick={() => startMine('advanced')}>
-                      심화 도전
-                    </button>
-                    <button type="button" className="mini-mode-btn is-green" onClick={() => startMine('practice')}>
-                      자유 연습
-                    </button>
-                  </div>
-                </div>
-
                 <div className="mode-row-2">
                   <button type="button" className="mode-btn mode-acid is-clean-menu" onClick={() => startSubgame('acid')}>
                     <strong><GameIcon name="acid" size={24} /> 슬라임 배수</strong>
@@ -290,7 +230,7 @@ export default function App() {
                   </button>
                 </div>
 
-                <button type="button" className="hof-hub-btn" onClick={() => openHallOfFame('mine')}>
+                <button type="button" className="hof-hub-btn" onClick={() => openHallOfFame('acid')}>
                   <GameIcon name="trophy" size={20} /> 모드별 명예의 전당 (TOP 10) 보기
                 </button>
               </div>
@@ -308,28 +248,6 @@ export default function App() {
               setPhase('title');
             }}
           />
-        )}
-
-        {/* PLAYING: Mine Rescue (r2-F3OUbUSc) */}
-        {phase === 'playing' && !introPending && activeGame === 'mine' && (
-          <div className="mine-playing-wrap">
-            <RoyalMineBoard
-              mode={mode}
-              missionIndex={missionIndex}
-              blastTrigger={0}
-              onTargetCleared={(_rem, total) => setClearedTiles(total)}
-              onMissionComplete={handleMissionComplete}
-              onMistake={handleMistake}
-              onKingCrushed={handleKingCrushed}
-              paused={false}
-              victory={false}
-            />
-            {toast && (
-              <div className={`mine-toast ${toast.type === 'ok' ? 'is-ok' : 'is-err'}`} role="status">
-                {toast.text}
-              </div>
-            )}
-          </div>
         )}
 
         {/* PLAYING: Acid Slime Drain (Bp1Q0aoHcmE) */}
@@ -437,19 +355,17 @@ export default function App() {
             </div>
             <div className="result-panel">
               <h2>
-                {activeGame === 'mine'
-                  ? '광산 탈출 성공!'
-                  : activeGame === 'acid'
-                    ? '산성 슬라임 배출 완료!'
-                    : activeGame === 'monster'
-                      ? '괴물 손을 물리쳤습니다!'
-                      : activeGame === 'ice'
-                        ? '얼음 다리 구출 완료!'
-                        : activeGame === 'battle'
-                          ? '왕국 대결전 대승리!'
-                          : activeGame === 'pattern'
-                            ? '모양 조각 성벽 완성!'
-                            : '불길의 성문 탈출 성공!'}
+                {activeGame === 'acid'
+                  ? '산성 슬라임 배출 완료!'
+                  : activeGame === 'monster'
+                    ? '괴물 손을 물리쳤습니다!'
+                    : activeGame === 'ice'
+                      ? '얼음 다리 구출 완료!'
+                      : activeGame === 'battle'
+                        ? '왕국 대결전 대승리!'
+                        : activeGame === 'pattern'
+                          ? '모양 조각 성벽 완성!'
+                          : '불길의 성문 탈출 성공!'}
               </h2>
               <p className="result-sub">다각형 6단원 실력이 한층 더 탄탄해졌어요!</p>
               <div className="result-stats">
@@ -497,7 +413,7 @@ export default function App() {
                 <button
                   type="button"
                   className="royal-action-btn"
-                  onClick={() => (activeGame === 'mine' ? startMine(mode) : startSubgame(activeGame))}
+                  onClick={() => startSubgame(activeGame)}
                 >
                   <GameIcon name="battle" size={18} /> 다시 도전하기
                 </button>
@@ -604,7 +520,7 @@ export default function App() {
                 <button
                   type="button"
                   className="royal-action-btn"
-                  onClick={() => (activeGame === 'mine' ? startMine(mode) : startSubgame(activeGame))}
+                  onClick={() => startSubgame(activeGame)}
                 >
                   <GameIcon name="battle" size={18} /> 바로 재도전
                 </button>

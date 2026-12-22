@@ -55,46 +55,123 @@ const POOL: Array<{ shape: Omit<ShapeItem, 'id' | 'label'>; theme: DoorTile['the
   { shape: { svgType: 'irregular-hex', isPolygon: true, isRegular: false, sides: 6, color: '#22c55e' }, theme: 'green' },
   { shape: { svgType: 'rect', isPolygon: true, isRegular: false, sides: 4, color: '#eab308' }, theme: 'gold' },
   { shape: { svgType: 'regular-oct', isPolygon: true, isRegular: true, sides: 8, color: '#ef4444' }, theme: 'red' },
-  { shape: { svgType: 'triangle', isPolygon: true, isRegular: false, sides: 3, color: '#22c55e' }, theme: 'green' },
+  { shape: { svgType: 'triangle', isPolygon: true, isRegular: true, sides: 3, color: '#22c55e' }, theme: 'green' },
 ];
 
 const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-pent',
-    badge: 'STAGE 1 / 5',
-    prompt: '오각형을 부숴 벽을 왼쪽으로 미세요!',
+    badge: 'STAGE 1',
+    prompt: '변이 5개인 오각형을 모두 부숴 벽을 미세요!',
     wrongHint: '변이 5개인 오각형만 찾아 부수세요!',
     filter: (s) => s.sides === 5,
   },
   {
-    id: 'md-hex',
-    badge: 'STAGE 2 / 5',
-    prompt: '육각형을 부숴 벽을 왼쪽으로 미세요!',
-    wrongHint: '변이 6개인 육각형만 찾아 부수세요!',
+    id: 'md-diag2',
+    badge: 'STAGE 2',
+    prompt: '대각선이 모두 2개인 도형(사각형)을 부수세요!',
+    wrongHint: '대각선이 2개인 도형은 사각형이에요!',
+    filter: (s) => s.sides === 4,
+  },
+  {
+    id: 'md-angle90',
+    badge: 'STAGE 3',
+    prompt: '한 각이 90°(직각)인 도형을 모두 부수세요!',
+    wrongHint: '네 각이 모두 직각(90°)인 직사각형을 찾으세요!',
+    filter: (s) => s.svgType === 'rect',
+  },
+  {
+    id: 'md-diag5',
+    badge: 'STAGE 4',
+    prompt: '대각선이 모두 5개인 도형을 부수세요!',
+    wrongHint: '대각선이 5개인 도형은 오각형이에요!',
+    filter: (s) => s.sides === 5,
+  },
+  {
+    id: 'md-angle60',
+    badge: 'STAGE 5',
+    prompt: '한 각이 60°인 정다각형(정삼각형)을 부수세요!',
+    wrongHint: '세 각이 모두 60°인 정삼각형을 찾으세요!',
+    filter: (s) => s.svgType === 'triangle',
+  },
+  {
+    id: 'md-diag9',
+    badge: 'STAGE 6',
+    prompt: '대각선이 모두 9개인 도형을 부수세요!',
+    wrongHint: '대각선이 9개인 도형은 육각형이에요!',
     filter: (s) => s.sides === 6,
   },
   {
+    id: 'md-angle108',
+    badge: 'STAGE 7',
+    prompt: '한 각의 크기가 108°인 정다각형을 부수세요!',
+    wrongHint: '한 각이 108°(540°÷5)인 정오각형을 찾으세요!',
+    filter: (s) => s.svgType === 'regular-pent',
+  },
+  {
+    id: 'md-vdiag3',
+    badge: 'STAGE 8',
+    prompt: '한 꼭짓점에서 대각선을 3개 그을 수 있는 도형은?',
+    wrongHint: '한 꼭짓점 대각선이 3개인 도형은 육각형(6-3=3)이에요!',
+    filter: (s) => s.sides === 6,
+  },
+  {
+    id: 'md-angle120',
+    badge: 'STAGE 9',
+    prompt: '한 각의 크기가 120°인 정다각형을 부수세요!',
+    wrongHint: '한 각이 120°(720°÷6)인 정육각형을 찾으세요!',
+    filter: (s) => s.svgType === 'regular-hex',
+  },
+  {
+    id: 'md-diag0',
+    badge: 'STAGE 10',
+    prompt: '대각선을 하나도 그을 수 없는(0개) 도형을 부수세요!',
+    wrongHint: '대각선이 0개인 도형은 삼각형이에요!',
+    filter: (s) => s.sides === 3,
+  },
+  {
+    id: 'md-angle135',
+    badge: 'STAGE 11',
+    prompt: '한 각의 크기가 135°인 정다각형을 부수세요!',
+    wrongHint: '한 각이 135°(1080°÷8)인 정팔각형을 찾으세요!',
+    filter: (s) => s.svgType === 'regular-oct',
+  },
+  {
+    id: 'md-vdiag2',
+    badge: 'STAGE 12',
+    prompt: '한 꼭짓점에서 대각선을 2개 그을 수 있는 도형은?',
+    wrongHint: '한 꼭짓점 대각선이 2개인 도형은 오각형(5-3=2)이에요!',
+    filter: (s) => s.sides === 5,
+  },
+  {
     id: 'md-irreg',
-    badge: 'STAGE 3 / 5',
-    prompt: '정다각형 아닌 다각형으로 벽을 미세요!',
+    badge: 'STAGE 13',
+    prompt: '정다각형이 아닌 다각형만 골라 부수세요!',
     wrongHint: '변이나 각의 크기가 서로 다른 다각형만 부수세요!',
     filter: (s) => s.isPolygon && !s.isRegular,
   },
   {
     id: 'md-reg',
-    badge: 'STAGE 4 / 5',
-    prompt: '정다각형만 골라 괴물 손을 막아내세요!',
+    badge: 'STAGE 14',
+    prompt: '변과 각이 모두 같은 정다각형만 골라 부수세요!',
     wrongHint: '모든 변의 길이와 각의 크기가 같은 정다각형만 부수세요!',
     filter: (s) => s.isRegular,
   },
   {
-    id: 'md-5plus',
-    badge: 'STAGE 5 / 5',
-    prompt: '최종! 변이 5개 이상인 다각형으로 돌파하세요!',
-    wrongHint: '오각형·육각형·팔각형처럼 변이 5개 이상인 다각형만 부수세요!',
-    filter: (s) => s.sides >= 5,
+    id: 'md-diag20',
+    badge: 'STAGE 15',
+    prompt: '대각선이 모두 20개인 도형(팔각형)을 부수세요!',
+    wrongHint: '대각선이 20개인 도형은 팔각형이에요!',
+    filter: (s) => s.sides === 8,
   },
 ];
+
+function getDoorSwitchQuota(stageIdx: number): number {
+  if (stageIdx <= 1) return Infinity;
+  if (stageIdx <= 3) return 3;
+  if (stageIdx <= 5) return 2;
+  return 1;
+}
 
 let uid = 0;
 
@@ -167,8 +244,9 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
   const [clawOffset, setClawOffset] = useState(0); // 0 = far right, 85 = grabbing King (ONLY advances, never retreats!)
   const [doorX, setDoorX] = useState(146); // Movable retaining wall position (pushed right by rocks, pushed LEFT by clearing tiles!)
   const [wallDanger, setWallDanger] = useState(false);
-  const [missionPopupOpen, setMissionPopupOpen] = useState(false);
-  const pausedRef = useRef(false);
+  const [missionPopupOpen, setMissionPopupOpen] = useState(true);
+  const pausedRef = useRef(true);
+  const clearedInMissionRef = useRef(0);
   const [showGuide, setShowGuide] = useState(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -452,7 +530,11 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
       setGrid(collapsed);
 
       const rem = collapsed.flat().filter((t): t is DoorTile => Boolean(t && t.isTarget)).length;
-      if (rem === 0) {
+      clearedInMissionRef.current += 1;
+      const shouldSwitchEarly = rem > 0 && clearedInMissionRef.current >= getDoorSwitchQuota(mIdx);
+
+      if (rem === 0 || shouldSwitchEarly) {
+        clearedInMissionRef.current = 0;
         sound.playRescue(2);
         nextTimerRef.current = window.setTimeout(() => {
           nextTimerRef.current = null;

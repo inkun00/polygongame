@@ -22,7 +22,6 @@ export interface HallOfFameEntry {
 }
 
 export const HALL_OF_FAME_MODES: { id: HallOfFameMode; icon: string; label: string }[] = [
-  { id: 'mine', icon: '⛏️', label: '광산 드릴' },
   { id: 'acid', icon: '🧪', label: '슬라임 배수' },
   { id: 'monster', icon: '👹', label: '문지기 구출' },
   { id: 'quiz', icon: '🔥', label: '불길의 성문' },
