@@ -46,6 +46,10 @@ export interface BattleNetSnapshot {
   hostBreak: number;
   guestBreak: number;
   goalBreak: number;
+  hostWallHp: number;
+  hostWallMaxHp: number;
+  guestWallHp: number;
+  guestWallMaxHp: number;
   hostScore: number;
   guestScore: number;
   hostCount: number;

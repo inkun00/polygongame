@@ -148,6 +148,11 @@ const LANE_MIN_Y = 150;
 const LANE_MAX_Y = 314;
 const DEATH_DURATION = 1.1;
 const ARTILLERY_DEPLOY_TIME = 1.45; // Seconds to unpack & aim cannon after moving!
+const WALL_TARGET_RIGHT = -1; // Enemy / Guest fortress wall at x = ENEMY_GOAL_X
+const WALL_TARGET_LEFT = -2;  // Ally / Host royal castle wall at x = KING_LINE_X
+const SOLO_ALLY_WALL_HP = 120;
+const PVP_WALL_HP = 160;
+const getSoloEnemyWallMaxHp = (stageNum: number) => 120 + (stageNum - 1) * 45;
 
 // Real Age of Empires II / Total War inspired 4-class stats & counter matrix!
 const CLASS_STATS: Record<
@@ -459,9 +464,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const [battleStage, setBattleStage] = useState(1);
   const [allyCount, setAllyCount] = useState(4);
   const [enemyCount, setEnemyCount] = useState(8 + STAGE_ENEMY_WAVES[0]);
-  const [hostBreak, setHostBreak] = useState(0);
-  const [guestBreak, setGuestBreak] = useState(0);
-  const [pushPct, setPushPct] = useState(10);
+  const [allyWallHp, setAllyWallHp] = useState(SOLO_ALLY_WALL_HP);
+  const [allyWallMaxHp, setAllyWallMaxHp] = useState(SOLO_ALLY_WALL_HP);
+  const [enemyWallHp, setEnemyWallHp] = useState(getSoloEnemyWallMaxHp(1));
+  const [enemyWallMaxHp, setEnemyWallMaxHp] = useState(getSoloEnemyWallMaxHp(1));
+  const [pushPct, setPushPct] = useState(0);
   const [danger, setDanger] = useState(false);
   const [cheer, setCheer] = useState(false);
   const [showGuide, setShowGuide] = useState(true);
@@ -493,8 +500,12 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const streakRef = useRef(0);
   const comboIdRef = useRef(0);
   const enemiesRemainingToSpawnRef = useRef(STAGE_ENEMY_WAVES[0]);
-  const eastBreakthroughRef = useRef(0);
-  const westBreakthroughRef = useRef(0);
+  const allyWallHpRef = useRef(SOLO_ALLY_WALL_HP);
+  const allyWallMaxHpRef = useRef(SOLO_ALLY_WALL_HP);
+  const enemyWallHpRef = useRef(getSoloEnemyWallMaxHp(1));
+  const enemyWallMaxHpRef = useRef(getSoloEnemyWallMaxHp(1));
+  const leftWallFlashRef = useRef(0);
+  const rightWallFlashRef = useRef(0);
   const snapSeqRef = useRef(0);
   const latestBannerRef = useRef<string | null>(null);
   const cheerTimerRef = useRef<number | null>(null);
@@ -638,14 +649,24 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     mistakesRef.current = 0;
     streakRef.current = 0;
     battleStageRef.current = 1;
-    eastBreakthroughRef.current = 0;
-    westBreakthroughRef.current = 0;
+    const isPvpInit = nextMode !== 'solo';
+    const initAllyMax = isPvpInit ? PVP_WALL_HP : SOLO_ALLY_WALL_HP;
+    const initEnemyMax = isPvpInit ? PVP_WALL_HP : getSoloEnemyWallMaxHp(1);
+    allyWallHpRef.current = initAllyMax;
+    allyWallMaxHpRef.current = initAllyMax;
+    enemyWallHpRef.current = initEnemyMax;
+    enemyWallMaxHpRef.current = initEnemyMax;
+    leftWallFlashRef.current = 0;
+    rightWallFlashRef.current = 0;
     snapSeqRef.current = 0;
     setScore(0);
     setMistakes(0);
     setBattleStage(1);
-    setHostBreak(0);
-    setGuestBreak(0);
+    setAllyWallHp(initAllyMax);
+    setAllyWallMaxHp(initAllyMax);
+    setEnemyWallHp(initEnemyMax);
+    setEnemyWallMaxHp(initEnemyMax);
+    setPushPct(0);
     if (refillTimerRef.current) {
       window.clearInterval(refillTimerRef.current);
       refillTimerRef.current = null;
@@ -694,7 +715,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       enemiesRemainingToSpawnRef.current = 0;
       setAllyCount(3);
       setEnemyCount(3);
-      flashBanner('⚔️ 1:1 대결 시작! 상대 성문을 5명 먼저 돌파시키면 승리!', 2600);
+      flashBanner('1:1 대결 시작! 상대 성벽 내구도를 먼저 0으로 무너뜨리면 승리!', 2600);
     } else {
       unitsRef.current = [];
       enemiesRemainingToSpawnRef.current = 0;
@@ -756,10 +777,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       baseDmg: 0,
       aoeRadius: 0,
     }));
-    eastBreakthroughRef.current = snap.hostBreak;
-    westBreakthroughRef.current = snap.guestBreak;
-    setHostBreak(snap.hostBreak);
-    setGuestBreak(snap.guestBreak);
+    allyWallHpRef.current = snap.hostWallHp;
+    allyWallMaxHpRef.current = snap.hostWallMaxHp;
+    enemyWallHpRef.current = snap.guestWallHp;
+    enemyWallMaxHpRef.current = snap.guestWallMaxHp;
+    setAllyWallHp(snap.hostWallHp);
+    setAllyWallMaxHp(snap.hostWallMaxHp);
+    setEnemyWallHp(snap.guestWallHp);
+    setEnemyWallMaxHp(snap.guestWallMaxHp);
     setAllyCount(snap.hostCount);
     setEnemyCount(snap.guestCount);
     if (snap.banner && snap.banner !== latestBannerRef.current) {
@@ -930,6 +955,51 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     let dustTick = 0;
     let uiTick = 0;
     let snapTick = 0;
+
+    const applyWallDamage = (
+      attackerClass: UnitClass,
+      attackerTeam: 'ally' | 'enemy',
+      hitY: number,
+      baseDmg: number
+    ) => {
+      const isRightWall = attackerTeam === 'ally';
+      const siegeMult = attackerClass === 'artillery' ? 2.5 : attackerClass === 'cavalry' ? 1.25 : 1.0;
+      const dmg = Math.max(1, Math.round(baseDmg * siegeMult));
+      const wx = isRightWall ? ENEMY_GOAL_X : KING_LINE_X;
+
+      if (isRightWall) {
+        enemyWallHpRef.current = Math.max(0, enemyWallHpRef.current - dmg);
+        rightWallFlashRef.current = 0.24;
+        setScore((s) => s + dmg * 4);
+      } else {
+        allyWallHpRef.current = Math.max(0, allyWallHpRef.current - dmg);
+        leftWallFlashRef.current = 0.24;
+      }
+
+      spawnSparks(wx, hitY, isRightWall ? '#fde047' : '#fb7185', attackerClass === 'artillery' ? 14 : 8);
+      spawnDust(wx, hitY + 8, attackerClass === 'artillery' ? 6 : 3, 'rgba(148, 163, 184, 0.7)');
+      ringsRef.current.push({
+        x: wx,
+        y: hitY,
+        life: 0,
+        maxLife: 0.34,
+        maxR: attackerClass === 'artillery' ? 46 : 26,
+        color: isRightWall ? '#fb923c' : '#ef4444',
+      });
+      if (attackerClass === 'artillery') {
+        shakeRef.current = Math.max(shakeRef.current, 0.28);
+      }
+      dmgTextsRef.current.push({
+        x: wx + (isRightWall ? -18 : 18),
+        y: hitY - 18,
+        vy: -42,
+        text: attackerClass === 'artillery' ? `공성! -${dmg}` : `성벽 -${dmg}`,
+        color: isRightWall ? '#fde047' : '#fda4af',
+        crit: attackerClass === 'artillery',
+        life: 0,
+        maxLife: 0.95,
+      });
+    };
 
     const applyDamage = (
       attackerClass: UnitClass,
@@ -1202,6 +1272,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         }
       }
 
+      if (leftWallFlashRef.current > 0) leftWallFlashRef.current = Math.max(0, leftWallFlashRef.current - rawDt);
+      if (rightWallFlashRef.current > 0) rightWallFlashRef.current = Math.max(0, rightWallFlashRef.current - rawDt);
+
       if (isPvpGuest) {
         // Guest smoothly extrapolates unit positions between 20Hz Host snapshots
         for (const u of unitsRef.current) {
@@ -1285,10 +1358,62 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           continue;
         }
 
-        // Execute pending wind-up attack
+        // Execute pending wind-up attack (unit OR opponent castle wall!)
         if (u.windupTimer > 0) {
           u.windupTimer -= dt;
           if (u.windupTimer <= 0) {
+            const wallTargetId = u.team === 'ally' ? WALL_TARGET_RIGHT : WALL_TARGET_LEFT;
+            const wallX = u.team === 'ally' ? ENEMY_GOAL_X : KING_LINE_X;
+            const attackingWall = u.pendingTargetId === wallTargetId && Math.abs(wallX - u.x) <= st.range + 34;
+
+            if (attackingWall) {
+              u.pendingTargetId = null;
+              u.aimX = u.team === 'ally' ? 1 : -1;
+              u.aimY = 0;
+              u.inCombat = true;
+              u.strikeTimer = u.unitClass === 'artillery' ? 0.36 : 0.28;
+              if (u.unitClass === 'artillery') u.recoilTimer = 0.72;
+
+              if (u.unitClass === 'archer' || u.unitClass === 'artillery') {
+                const isCannon = u.unitClass === 'artillery';
+                const dist = Math.max(40, Math.abs(wallX - u.x));
+                projectilesRef.current.push({
+                  id: ++projUid,
+                  team: u.team,
+                  kind: isCannon ? 'cannonball' : 'arrow',
+                  sourceClass: u.unitClass,
+                  startX: u.x + u.aimX * 16,
+                  startY: u.y - 10,
+                  targetX: wallX,
+                  targetY: u.y,
+                  targetId: wallTargetId,
+                  t: 0,
+                  duration: isCannon ? Math.max(0.45, dist / 270) : Math.max(0.26, dist / 390),
+                  arcHeight: isCannon ? 68 : 34,
+                  baseDmg: st.baseDmg,
+                  aoeRadius: isCannon ? 70 : 0,
+                });
+                if (isCannon) {
+                  spawnDust(u.x + u.aimX * 18, u.y - 10, 5, 'rgba(241, 245, 249, 0.75)');
+                  spawnSparks(u.x + u.aimX * 18, u.y - 10, '#fde047', 7);
+                }
+              } else {
+                const mx = (u.x + wallX) * 0.5;
+                slashesRef.current.push({
+                  x: mx,
+                  y: u.y - 4,
+                  angle: u.team === 'ally' ? 0 : Math.PI,
+                  color: u.team === 'ally' ? '#fef08a' : '#fb7185',
+                  life: 0,
+                  maxLife: 0.24,
+                  radius: u.unitClass === 'cavalry' ? 32 : 26,
+                  thick: u.unitClass === 'cavalry' ? 7 : 5.5,
+                });
+                applyWallDamage(u.unitClass, u.team, u.y, st.baseDmg);
+              }
+              continue;
+            }
+
             const reach = st.range + 22;
             let target = units.find(
               (t) => t.id === u.pendingTargetId && !t.dying && Math.hypot(t.x - u.x, t.y - u.y) <= reach
@@ -1390,6 +1515,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           }
         }
 
+        const wallX = u.team === 'ally' ? ENEMY_GOAL_X : KING_LINE_X;
+        const distToWall = Math.abs(wallX - u.x);
+        const wallTargetId = u.team === 'ally' ? WALL_TARGET_RIGHT : WALL_TARGET_LEFT;
+
         if (target && bestDist <= st.range) {
           u.inCombat = true;
           const dNorm = Math.max(1, bestDist);
@@ -1408,6 +1537,24 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             u.attackCd = isPvpHost || u.team === 'ally' ? st.cdAlly : st.cdEnemy;
             u.windupTimer = st.windup;
             u.pendingTargetId = target.id;
+          }
+        } else if (distToWall <= st.range + 22) {
+          // Attack the opponent's castle wall!
+          u.inCombat = true;
+          u.aimX = u.team === 'ally' ? 1 : -1;
+          u.aimY = 0;
+          u.vx *= 0.7;
+          u.vy *= 0.7;
+
+          if (u.unitClass === 'artillery' && !u.deployed) {
+            u.deployTimer = ARTILLERY_DEPLOY_TIME;
+            continue;
+          }
+
+          if (u.attackCd <= 0) {
+            u.attackCd = isPvpHost || u.team === 'ally' ? st.cdAlly : st.cdEnemy;
+            u.windupTimer = st.windup;
+            u.pendingTargetId = wallTargetId;
           }
         } else if (target && bestDist < 280) {
           u.inCombat = false;
@@ -1451,21 +1598,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           spawnDust(u.x, u.y, u.unitClass === 'cavalry' ? 2 : 1);
         }
 
-        // Ally (Host) breaks through RIGHT enemy dark fortress gate!
-        if (u.team === 'ally' && u.x >= ENEMY_GOAL_X) {
-          eastBreakthroughRef.current += 1;
-          u.dying = true;
-          u.deathTimer = DEATH_DURATION;
-          spawnSparks(u.x, u.y, '#fde047', 16);
-          ringsRef.current.push({ x: u.x, y: u.y, life: 0, maxLife: 0.45, maxR: 48, color: '#fde047' });
+        // Keep soldiers physically in front of both castle walls while besieging them!
+        if (u.team === 'ally' && u.x > ENEMY_GOAL_X - 18) {
+          u.x = ENEMY_GOAL_X - 18;
+          if (u.vx > 0) u.vx = 0;
         }
-        // In 1:1 PvP, Guest breaks through LEFT royal castle gate!
-        if (isPvpHost && u.team === 'enemy' && u.x <= KING_LINE_X) {
-          westBreakthroughRef.current += 1;
-          u.dying = true;
-          u.deathTimer = DEATH_DURATION;
-          spawnSparks(u.x, u.y, '#fb7185', 16);
-          ringsRef.current.push({ x: u.x, y: u.y, life: 0, maxLife: 0.45, maxR: 48, color: '#fb7185' });
+        if (u.team === 'enemy' && u.x < KING_LINE_X + 18) {
+          u.x = KING_LINE_X + 18;
+          if (u.vx < 0) u.vx = 0;
         }
       }
 
@@ -1501,7 +1641,17 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       for (const pr of projectilesRef.current) {
         pr.t += dt / pr.duration;
         if (pr.t >= 1) {
-          if (pr.kind === 'cannonball') {
+          if (pr.targetId === WALL_TARGET_RIGHT || pr.targetId === WALL_TARGET_LEFT) {
+            applyWallDamage(pr.sourceClass, pr.team, pr.targetY, pr.baseDmg);
+            if (pr.kind === 'cannonball') {
+              for (const cand of units) {
+                if (cand.dying || cand.team === pr.team) continue;
+                if (Math.hypot(cand.x - pr.targetX, cand.y - pr.targetY) <= pr.aoeRadius) {
+                  applyDamage(pr.sourceClass, pr.team, pr.targetX, pr.targetY, cand, pr.baseDmg, 110);
+                }
+              }
+            }
+          } else if (pr.kind === 'cannonball') {
             ringsRef.current.push({ x: pr.targetX, y: pr.targetY, life: 0, maxLife: 0.38, maxR: pr.aoeRadius, color: '#fb923c' });
             spawnSparks(pr.targetX, pr.targetY, '#fb923c', 18);
             spawnDust(pr.targetX, pr.targetY, 6, 'rgba(71, 85, 105, 0.65)');
@@ -1545,7 +1695,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         }
 
         if (isPvpHost) {
-          if (eastBreakthroughRef.current >= PVP_BREAKTHROUGH_GOAL) {
+          if (enemyWallHpRef.current <= 0) {
             doneRef.current = true;
             const winScore = scoreRef.current + 300;
             p2pRef.current?.send({
@@ -1553,54 +1703,68 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               winner: 'host',
               hostScore: winScore,
               guestScore: guestScoreRef.current,
-              hostBreak: eastBreakthroughRef.current,
-              guestBreak: westBreakthroughRef.current,
+              hostBreak: 1,
+              guestBreak: 0,
             });
             sound.playVictory();
             onComplete(winScore, mistakesRef.current);
-          } else if (westBreakthroughRef.current >= PVP_BREAKTHROUGH_GOAL) {
+          } else if (allyWallHpRef.current <= 0) {
             doneRef.current = true;
             p2pRef.current?.send({
               type: 'match_over',
               winner: 'guest',
               hostScore: scoreRef.current,
               guestScore: guestScoreRef.current + 300,
-              hostBreak: eastBreakthroughRef.current,
-              guestBreak: westBreakthroughRef.current,
+              hostBreak: 0,
+              guestBreak: 1,
             });
             sound.playDefeat();
             onDefeat(scoreRef.current, mistakesRef.current);
           }
-        } else if (closestEnemyX <= KING_LINE_X) {
+        } else if (allyWallHpRef.current <= 0) {
           doneRef.current = true;
           sound.playDefeat();
           onDefeat(scoreRef.current, mistakesRef.current);
-        } else {
-          const totalEnemiesLeft = curEnemies + enemiesRemainingToSpawnRef.current;
-          if (totalEnemiesLeft === 0 || eastBreakthroughRef.current >= 8) {
-            // Endless ascending stages! Every cleared stage advances to the next with larger & faster enemy waves!
-            const nextSt = battleStageRef.current + 1;
-            battleStageRef.current = nextSt;
-            setBattleStage(nextSt);
-            setScore((s) => s + 250 + (nextSt - 1) * 50);
-            sound.playVictory();
-            const nextWave: Soldier[] = [];
-            const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
-            for (let k = 0; k < enemyClasses.length; k++) {
-              const ex = 2900 + Math.floor(k / 3) * 140 + (Math.random() - 0.5) * 28;
-              const ey = 175 + (k % 3) * 56 + (Math.random() - 0.5) * 12;
-              nextWave.push(makeSoldier('enemy', enemyClasses[k], ex, ey));
-            }
-            nextWave.push(makeSoldier('ally', 'spearman', 2380, 188));
-            nextWave.push(makeSoldier('ally', 'spearman', 2380, 268));
-            nextWave.push(makeSoldier('ally', 'archer', 2280, 228));
-            nextWave.push(makeSoldier('ally', 'cavalry', 2460, 228));
-            unitsRef.current = nextWave;
-            projectilesRef.current = [];
-            enemiesRemainingToSpawnRef.current = 14 + (nextSt - 1) * 4;
-            eastBreakthroughRef.current = 0;
-            setTiles(createBattleTiles());
-            flashBanner(`STAGE ${nextSt} 돌파! 더 강한 적 대군이 진격합니다!`, 2600);
+        } else if (enemyWallHpRef.current <= 0) {
+          // Enemy Fortress Wall Demolished -> Advance to NEXT STAGE!
+          const nextSt = battleStageRef.current + 1;
+          battleStageRef.current = nextSt;
+          setBattleStage(nextSt);
+          setScore((s) => s + 350 + (nextSt - 1) * 80);
+          sound.playVictory();
+          const nextEnemyMax = getSoloEnemyWallMaxHp(nextSt);
+          allyWallHpRef.current = SOLO_ALLY_WALL_HP;
+          allyWallMaxHpRef.current = SOLO_ALLY_WALL_HP;
+          enemyWallHpRef.current = nextEnemyMax;
+          enemyWallMaxHpRef.current = nextEnemyMax;
+          setAllyWallHp(SOLO_ALLY_WALL_HP);
+          setEnemyWallHp(nextEnemyMax);
+          setEnemyWallMaxHp(nextEnemyMax);
+
+          const nextWave: Soldier[] = [];
+          const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
+          for (let k = 0; k < enemyClasses.length; k++) {
+            const ex = 2900 + Math.floor(k / 3) * 140 + (Math.random() - 0.5) * 28;
+            const ey = 175 + (k % 3) * 56 + (Math.random() - 0.5) * 12;
+            nextWave.push(makeSoldier('enemy', enemyClasses[k], ex, ey));
+          }
+          nextWave.push(makeSoldier('ally', 'spearman', 2380, 188));
+          nextWave.push(makeSoldier('ally', 'spearman', 2380, 268));
+          nextWave.push(makeSoldier('ally', 'archer', 2280, 228));
+          nextWave.push(makeSoldier('ally', 'cavalry', 2460, 228));
+          unitsRef.current = nextWave;
+          projectilesRef.current = [];
+          enemiesRemainingToSpawnRef.current = 14 + (nextSt - 1) * 4;
+          if (refillTimerRef.current) {
+            window.clearInterval(refillTimerRef.current);
+            refillTimerRef.current = null;
+          }
+          setRefillSec(0);
+          setTiles(createBattleTiles());
+          flashBanner(`적 성벽 함락! STAGE ${nextSt} 돌입 (적 성벽 내구도 ${nextEnemyMax})!`, 2800);
+          if (scrollWrapRef.current) {
+            const el = scrollWrapRef.current;
+            el.scrollLeft = Math.max(0, FIELD_W * 0.48 - el.clientWidth * 0.5);
           }
         }
 
@@ -1610,22 +1774,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           const totalEnemiesLeft = curEnemies + enemiesRemainingToSpawnRef.current;
           setAllyCount(curAllies);
           setEnemyCount(totalEnemiesLeft);
-          setHostBreak(eastBreakthroughRef.current);
-          setGuestBreak(westBreakthroughRef.current);
-          const isDangerNow = closestEnemyX <= KING_LINE_X + 135;
+          setAllyWallHp(Math.round(allyWallHpRef.current));
+          setEnemyWallHp(Math.round(enemyWallHpRef.current));
+          const isDangerNow = closestEnemyX <= KING_LINE_X + 180 || allyWallHpRef.current < allyWallMaxHpRef.current * 0.45;
           dangerRef.current = isDangerNow;
           setDanger(isDangerNow);
-          const stageTotal = 8 + (STAGE_ENEMY_WAVES[battleStageRef.current - 1] ?? 14);
-          const pct = isPvpHost
-            ? Math.round((Math.min(PVP_BREAKTHROUGH_GOAL, eastBreakthroughRef.current) / PVP_BREAKTHROUGH_GOAL) * 100)
-            : Math.max(
-                0,
-                Math.min(
-                  100,
-                  Math.round(((stageTotal - totalEnemiesLeft) / stageTotal) * 70 + (Math.min(8, eastBreakthroughRef.current) / 8) * 30)
-                )
-              );
-          setPushPct(pct);
+          const dmgPct = Math.round(((enemyWallMaxHpRef.current - enemyWallHpRef.current) / Math.max(1, enemyWallMaxHpRef.current)) * 100);
+          setPushPct(Math.max(0, Math.min(100, dmgPct)));
         }
 
         // Host streams 20Hz authoritative battle snapshots to Guest over P2P!
@@ -1670,9 +1825,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 t: Math.round(p.t * 100) / 100,
                 arcHeight: p.arcHeight,
               })),
-              hostBreak: eastBreakthroughRef.current,
-              guestBreak: westBreakthroughRef.current,
+              hostBreak: 0,
+              guestBreak: 0,
               goalBreak: PVP_BREAKTHROUGH_GOAL,
+              hostWallHp: Math.round(allyWallHpRef.current),
+              hostWallMaxHp: allyWallMaxHpRef.current,
+              guestWallHp: Math.round(enemyWallHpRef.current),
+              guestWallMaxHp: enemyWallMaxHpRef.current,
               hostScore: scoreRef.current,
               guestScore: guestScoreRef.current,
               hostCount: curAllies,
@@ -1688,23 +1847,51 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       // === RENDER 1400 x 440 HORIZONTAL BATTLEFIELD ===
       ctx.clearRect(0, 0, FIELD_W, FIELD_H);
 
-      // Left Royal defense line (& Right Fortress line in 1:1 PvP)
+      // Castle Wall Defense Lines + Live Wall Durability HP Bars on BOTH Gates!
+      const drawWallHpBar = (wx: number, hp: number, maxHp: number, label: string, color: string, flash: number) => {
+        const bw = 114;
+        const bh = 12;
+        const bx = wx - bw / 2;
+        const by = 112;
+        ctx.save();
+        ctx.fillStyle = flash > 0 ? 'rgba(254, 240, 138, 0.95)' : 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(bx - 2, by - 2, bw + 4, bh + 4);
+        const pct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+        ctx.fillStyle = color;
+        ctx.fillRect(bx, by, bw * pct, bh);
+        ctx.font = '900 11.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.95)';
+        const txt = `${label} ${Math.round(hp)}/${maxHp}`;
+        ctx.strokeText(txt, wx, by - 6);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText(txt, wx, by - 6);
+        ctx.restore();
+      };
+
       ctx.save();
-      ctx.strokeStyle = dangerRef.current ? 'rgba(239, 68, 68, 0.92)' : 'rgba(250, 204, 21, 0.55)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = leftWallFlashRef.current > 0 ? '#ffffff' : dangerRef.current ? 'rgba(239, 68, 68, 0.92)' : 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = leftWallFlashRef.current > 0 ? 5 : 3;
       ctx.setLineDash([10, 7]);
       ctx.beginPath();
-      ctx.moveTo(KING_LINE_X, LANE_MIN_Y - 18);
-      ctx.lineTo(KING_LINE_X, LANE_MAX_Y + 18);
+      ctx.moveTo(KING_LINE_X, LANE_MIN_Y - 12);
+      ctx.lineTo(KING_LINE_X, LANE_MAX_Y + 12);
       ctx.stroke();
-      if (isPvpHost || isPvpGuest) {
-        ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)';
-        ctx.beginPath();
-        ctx.moveTo(ENEMY_GOAL_X, LANE_MIN_Y - 18);
-        ctx.lineTo(ENEMY_GOAL_X, LANE_MAX_Y + 18);
-        ctx.stroke();
-      }
+
+      ctx.strokeStyle = rightWallFlashRef.current > 0 ? '#ffffff' : 'rgba(251, 113, 133, 0.85)';
+      ctx.lineWidth = rightWallFlashRef.current > 0 ? 5 : 3;
+      ctx.beginPath();
+      ctx.moveTo(ENEMY_GOAL_X, LANE_MIN_Y - 12);
+      ctx.lineTo(ENEMY_GOAL_X, LANE_MAX_Y + 12);
+      ctx.stroke();
       ctx.restore();
+
+      drawWallHpBar(KING_LINE_X, allyWallHpRef.current, allyWallMaxHpRef.current, isPvpHost || isPvpGuest ? '호스트 성벽' : '왕의 성벽', '#38bdf8', leftWallFlashRef.current);
+      drawWallHpBar(ENEMY_GOAL_X, enemyWallHpRef.current, enemyWallMaxHpRef.current, isPvpHost || isPvpGuest ? '게스트 성벽' : '적군 성벽', '#ef4444', rightWallFlashRef.current);
 
       // Dust puffs
       const nextDust: DustPuff[] = [];
@@ -2206,8 +2393,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         </span>
         <span className="mine-mission-title">
           {isPvp
-            ? `상대 성문을 먼저 ${PVP_BREAKTHROUGH_GOAL}명 돌파시키세요! (호스트 ${hostBreak}/${PVP_BREAKTHROUGH_GOAL} vs 게스트 ${guestBreak}/${PVP_BREAKTHROUGH_GOAL})`
-            : '대각선 작도와 단답 퀴즈로 4병과 군대를 출격시켜 적 요새를 돌파하세요!'}
+            ? `상대 성벽을 무너뜨리세요! (호스트 성벽 ${allyWallHp}/${allyWallMaxHp} vs 게스트 성벽 ${enemyWallHp}/${enemyWallMaxHp})`
+            : `적군 성벽을 공격해 무너뜨리세요! (아군 성벽 ${allyWallHp}/${allyWallMaxHp} · 적 성벽 ${enemyWallHp}/${enemyWallMaxHp})`}
         </span>
         <span className="mine-mission-count"><GameIcon name="star" size={16} /> {score}</span>
       </div>
@@ -2241,7 +2428,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           >
             <img src="/assets/battlefield-horiz-4x-bg.jpg" alt="" className="battle-map-img" draggable={false} />
             <div className="battle-east-pill">
-              {isPvp ? `▶ 게스트 성문 (${hostBreak}/${PVP_BREAKTHROUGH_GOAL} 돌파)` : '▶ 적군 요새 (돌파 시 승리!)'}
+              {isPvp ? `게스트 성벽 HP ${enemyWallHp}/${enemyWallMaxHp}` : `적군 성벽 HP ${enemyWallHp}/${enemyWallMaxHp}`}
             </div>
             <canvas
               ref={canvasRef}
@@ -2264,17 +2451,17 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         <div className="battle-bottom-status">
           <span className="battle-stat-ally">
             <GameIcon name={isPvp ? 'crown' : 'spearman'} size={15} />
-            {isPvp ? `호스트 ${allyCount}명 (${hostBreak}/${PVP_BREAKTHROUGH_GOAL})` : `아군 ${allyCount}명`}
+            {isPvp ? `호스트 ${allyCount}명 · 성벽 ${allyWallHp}` : `아군 ${allyCount}명 · 성벽 ${allyWallHp}`}
           </span>
           <div className="battle-progress-track battle-progress-track--inline">
             <div
               className="battle-progress-fill"
-              style={{ width: `${isPvp ? Math.round(((hostBreak + 0.5) / (hostBreak + guestBreak + 1)) * 100) : pushPct}%` }}
+              style={{ width: `${Math.round(((enemyWallMaxHp - enemyWallHp) / Math.max(1, enemyWallMaxHp)) * 100)}%` }}
             />
           </div>
           <span className="battle-stat-enemy">
             <GameIcon name={isPvp ? 'battle' : 'monster'} size={15} />
-            {isPvp ? `게스트 ${enemyCount}명 (${guestBreak}/${PVP_BREAKTHROUGH_GOAL})` : `적군 ${enemyCount}명`}
+            {isPvp ? `게스트 ${enemyCount}명 · 성벽 ${enemyWallHp}` : `적군 ${enemyCount}명 · 성벽 ${enemyWallHp}`}
           </span>
           <span className="battle-counter-pill">
             <GameIcon name="spearman" size={14} />창→기 · <GameIcon name="cavalry" size={14} />기→궁·포 · <GameIcon name="archer" size={14} />궁→창 · <GameIcon name="artillery" size={14} />포 설치 광역
