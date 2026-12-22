@@ -1,4 +1,5 @@
 import { useGamePaused } from '../game/useGamePaused';
+import { spend } from '../charge/wallet';
 import React, { useEffect, useRef, useState } from 'react';
 import { sound } from '../game/audio';
 import {
@@ -452,6 +453,9 @@ function edgeKey(a: number, b: number): string {
 }
 
 interface RoyalArmyBattleProps {
+  balance: number;
+  onNeedCoins: () => void;
+  onStorageError: () => void;
   onComplete: (score: number, mistakes: number) => void;
   onDefeat: (score: number, mistakes: number) => void;
   onMistake: (msg: string) => void;
@@ -462,7 +466,10 @@ const PVP_BREAKTHROUGH_GOAL = 5;
 
 type BattleMatchMode = 'lobby' | 'solo' | 'pvp_host' | 'pvp_guest';
 
-export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, onDefeat, onMistake }) => {
+export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, onDefeat, onMistake, balance, onNeedCoins, onStorageError }) => {
+  const soloPending=useRef(false);
+  const ready=useRef<((start:boolean)=>void)|null>(null);
+  const admitting=useRef<BattleP2PSession|null>(null);
   const rankingOpen = useGamePaused();
   const [matchMode, setMatchMode] = useState<BattleMatchMode>('lobby');
   const [lobbyPanel, setLobbyPanel] = useState<'menu' | 'host_wait' | 'guest_join'>('menu');
@@ -550,6 +557,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
   useEffect(() => {
     return () => {
+      soloPending.current=false;
+      ready.current?.(false);
       p2pRef.current?.destroy();
       p2pRef.current = null;
       if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current);
@@ -875,8 +884,41 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     }
   };
 
-  const handleP2PMessage = (msg: BattleP2PMessage) => {
-    if (msg.type === 'start_match') {
+  const admit = async (session:BattleP2PSession) => {
+    const active=()=>p2pRef.current===session&&session.connected&&matchModeRef.current==='lobby';
+    if(!active()||admitting.current===session)return;
+    admitting.current=session;
+    const host=session.role==='host';
+    // Two tabs share one wallet. The host pays both entries atomically.
+    // A remote guest holds its own wallet lock until the host commits.
+    const waitForHost=()=>new Promise<boolean>(resolve=>{
+      const timer=window.setTimeout(()=>finish(false),10000);
+      const finish=(start:boolean)=>{
+        window.clearTimeout(timer);
+        if(ready.current===finish)ready.current=null;
+        resolve(start);
+      };
+      ready.current=finish;
+      session.send({type:'guest_ready'});
+    });
+    let paid=false;
+    try{
+      paid=host?await spend(session.local?2:1,active)
+        :session.local?await waitForHost():await spend(1,active,waitForHost);
+    }catch{onStorageError();}
+    if(!active())return;
+    if(!paid){
+      session.destroy();
+      handleConnectionState('closed',session.local?'같은 기기에서 두 명이 대결하려면 2코인이 필요해요.':'대결을 시작하지 못했어요. 코인과 연결을 확인하세요.');
+      onNeedCoins();
+      return;
+    }
+    if(host){
+      session.send({ type: 'start_match', goalBreak: PVP_BREAKTHROUGH_GOAL });
+      sound.playVictory();
+      resetBattlefield('pvp_host');
+      setMatchMode('pvp_host');
+    }else{
       resetBattlefield('pvp_guest');
       setMatchMode('pvp_guest');
       window.setTimeout(() => {
@@ -884,6 +926,18 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           scrollWrapRef.current.scrollLeft = scrollWrapRef.current.scrollWidth;
         }
       }, 60);
+    }
+  };
+
+  const handleP2PMessage = (msg: BattleP2PMessage) => {
+    const session=p2pRef.current;
+    if(!session)return;
+    if(msg.type==='guest_ready'&&session.role==='host'){
+      void admit(session);
+      return;
+    }
+    if(msg.type==='start_match'&&session.role==='guest'){
+      ready.current?.(true);
       return;
     }
     if (msg.type === 'guest_summon' && matchModeRef.current === 'pvp_host' && !doneRef.current) {
@@ -912,7 +966,15 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     }
   };
 
-  const startSoloCampaign = () => {
+  const startSoloCampaign = async () => {
+    if(soloPending.current||matchModeRef.current!=='lobby')return;
+    soloPending.current=true;
+    try{
+      const paid=await spend(1,()=>soloPending.current&&matchModeRef.current==='lobby');
+      if(!soloPending.current)return;
+      if(!paid){onNeedCoins();return;}
+    }catch{onStorageError();return;}
+    finally{soloPending.current=false;}
     sound.playClick();
     p2pRef.current?.destroy();
     p2pRef.current = null;
@@ -924,6 +986,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setP2pState(state);
     setP2pDetail(detail ?? '');
     if (state === 'closed' && !doneRef.current) {
+      ready.current?.(false);
       p2pRef.current = null;
       matchModeRef.current = 'lobby';
       setLobbyPanel('menu');
@@ -933,6 +996,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   };
 
   const startHostingRoom = () => {
+    if(soloPending.current)return;
+    if(!balance){onNeedCoins();return;}
     sound.playClick();
     p2pRef.current?.destroy();
     const code = generateRoomCode();
@@ -943,15 +1008,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       'host',
       code,
       handleP2PMessage,
-      (st, detail) => {
-        handleConnectionState(st, detail);
-        if (st === 'connected') {
-          sound.playVictory();
-          resetBattlefield('pvp_host');
-          setMatchMode('pvp_host');
-          session.send({ type: 'start_match', goalBreak: PVP_BREAKTHROUGH_GOAL });
-        }
-      }
+      handleConnectionState
     );
     p2pRef.current = session;
     session.start();
@@ -959,6 +1016,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
   const startJoiningRoom = () => {
     if (p2pState === 'connecting' || p2pState === 'connected') return;
+    if(!balance){onNeedCoins();return;}
     const clean = normalizeRoomCode(joinCodeInput);
     if (clean.length !== 6) {
       sound.playError();
@@ -973,7 +1031,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       'guest',
       clean,
       handleP2PMessage,
-      handleConnectionState
+      (state,detail)=>{
+        handleConnectionState(state,detail);
+        if(state==='connected')void admit(session);
+      }
     );
     p2pRef.current = session;
     session.start();
@@ -2670,7 +2731,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         <div className="mine-mission-bar battle-top-bar">
           <span className="mine-mission-badge"><GameIcon name="battle" size={16} /> 왕국 대결전</span>
           <span className="mine-mission-title">솔로 무한 스테이지 또는 1:1 P2P 대결(호스트가 서버 역할)을 선택하세요!</span>
-          <span className="mine-mission-count">P2P 지원</span>
+          <span className="mine-mission-count">{balance}코인</span>
         </div>
 
         <div className="battle-lobby-stage">
@@ -2680,7 +2741,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               <div className="battle-lobby-card">
                 <h2><GameIcon name="battle" size={24} /> 왕국 대결전 모드 선택</h2>
                 <p className="battle-lobby-sub" role="status">
-                  {p2pState === 'closed' ? p2pDetail : '방을 만들고 친구에게 입장코드를 알려 주면 1:1 대결을 시작할 수 있어요!'}
+                  {p2pState === 'closed' ? p2pDetail : '경기 시작 시 한 명당 1코인 · 같은 기기 두 탭은 총 2코인'}
                 </p>
                 <div className="battle-lobby-grid">
                   <button type="button" className="battle-lobby-opt is-solo" onClick={startSoloCampaign}>
@@ -2697,6 +2758,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                     type="button"
                     className="battle-lobby-opt is-guest"
                     onClick={() => {
+                      if(soloPending.current)return;
+                      if(!balance){onNeedCoins();return;}
                       sound.playClick();
                       setP2pState('idle');
                       setP2pDetail('');
@@ -2729,6 +2792,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                   type="button"
                   className="battle-lobby-back"
                   onClick={() => {
+                    ready.current?.(false);
                     sound.playClick();
                     p2pRef.current?.destroy();
                     p2pRef.current = null;
@@ -2775,6 +2839,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                   type="button"
                   className="battle-lobby-back"
                   onClick={() => {
+                    ready.current?.(false);
                     sound.playClick();
                     p2pRef.current?.destroy();
                     p2pRef.current = null;

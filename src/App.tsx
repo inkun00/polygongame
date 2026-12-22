@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameIcon } from './components/GameIcon';
+import { Charge } from './charge/Charge';
+import { loadSet, readWallet, spend, subscribe, type Wallet } from './charge/wallet';
 import { HallOfFameModal } from './components/HallOfFameModal';
 import { ModeIntroPopup } from './components/ModeIntroPopup';
 import { ParticleCanvas, type ParticleCanvasHandle } from './components/ParticleCanvas';
@@ -24,6 +26,19 @@ import type { GamePhase } from './game/types';
 type ActiveGame = Exclude<HallOfFameMode, 'mine'>;
 
 export default function App() {
+  const [wallet,setWallet]=useState<Wallet|null>(()=>{try{return readWallet();}catch{return null;}});
+  const [charging,setCharging]=useState(false);
+  const [coinError,setCoinError]=useState(false);
+  const starting=useRef(false);
+  useEffect(()=>subscribe(()=>{
+    try{setWallet(readWallet());}catch{setCoinError(true);}
+  }),[]);
+  async function recharge(){
+    try{
+      setWallet(await loadSet());
+      setCharging(true);
+    }catch{setCoinError(true);}
+  }
   const [phase, setPhase] = useState<GamePhase>('title');
   const [activeGame, setActiveGame] = useState<ActiveGame>('acid');
   const [score, setScore] = useState(0);
@@ -129,6 +144,7 @@ export default function App() {
   const startSubgame = (game: ActiveGame) => {
     sound.unlock();
     sound.playClick();
+    if (!wallet?.balance) { void recharge(); return; }
     resetHofPrompt();
     setActiveGame(game);
     setScore(0);
@@ -136,6 +152,25 @@ export default function App() {
     setIntroPending(true);
     setPhase('playing');
   };
+
+  const home = () => {
+    roundRef.current++;
+    setPhase('title');
+    setIntroPending(false);
+  };
+  async function begin(){
+    if(starting.current)return;
+    const round=roundRef.current;
+    starting.current=true;
+    try{
+      // Battle has a free lobby and charges on solo or confirmed PvP start.
+      const ok=activeGame==='battle'?readWallet().balance>0:await spend(1,()=>round===roundRef.current);
+      if(round!==roundRef.current)return;
+      if(ok)setIntroPending(false);
+      else void recharge();
+    }catch{setCoinError(true);}
+    finally{starting.current=false;}
+  }
 
   const toggleMute = () => {
     const next = !muted;
@@ -218,7 +253,7 @@ export default function App() {
     <div className="app-backdrop">
       <ParticleCanvas ref={particlesRef} />
 
-      <GamePauseContext.Provider value={hofOpen}>
+      <GamePauseContext.Provider value={hofOpen||charging}>
       <div
         className={`game-shell mine-shell ${
           phase === 'playing' && activeGame === 'battle'
@@ -229,9 +264,12 @@ export default function App() {
         }`}
       >
         <div className="top-utility">
-          <button type="button" className="util-btn" onClick={() => setPhase('title')} title="처음 화면">
+          <button type="button" className="util-btn" onClick={home} title="처음 화면">
             <GameIcon name="castle" size={20} alt="처음 화면" />
           </button>
+          {(phase!=='playing'||introPending)&&<button type="button" className="coin-open" onClick={recharge} aria-label={`코인 ${wallet?.balance??0}개 충전하기`}>
+            <span className="coin-balance">{wallet?.balance??0}</span> 충전 +
+          </button>}
           <div className="util-right">
             <button
               type="button"
@@ -297,11 +335,8 @@ export default function App() {
         {phase === 'playing' && introPending && (
           <ModeIntroPopup
             mode={activeGame}
-            onStart={() => setIntroPending(false)}
-            onBack={() => {
-              setIntroPending(false);
-              setPhase('title');
-            }}
+            onStart={begin}
+            onBack={home}
           />
         )}
 
@@ -346,6 +381,9 @@ export default function App() {
               </div>
             )}
             <RoyalArmyBattle
+              balance={wallet?.balance??0}
+              onNeedCoins={recharge}
+              onStorageError={()=>setCoinError(true)}
               onComplete={handleSubgameComplete}
               onDefeat={handleSubgameDefeat}
               onMistake={handleMistake}
@@ -544,6 +582,9 @@ export default function App() {
       </div>
 
       </GamePauseContext.Provider>
+      {charging&&wallet&&<Charge wallet={wallet} close={()=>setCharging(false)}/>}
+      {coinError&&<div className="coin-error" role="alert">코인을 저장하지 못했어요. 최신 브라우저에서 사이트 저장을 허용해 주세요.
+        <button onClick={()=>setCoinError(false)}>닫기</button></div>}
       {hofOpen && (
         <HallOfFameModal
           initialMode={hofMode}

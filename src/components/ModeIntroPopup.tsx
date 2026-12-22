@@ -131,7 +131,7 @@ export const ModeIntroPopup: React.FC<ModeIntroPopupProps> = ({ mode, onStart, o
               onStart();
             }}
           >
-            <GameIcon name="battle" size={18} /> 작전 시작!
+            <GameIcon name="battle" size={18} /> {mode==='battle'?'대기실 입장':'작전 시작 · 1코인'}
           </button>
           <button
             type="button"

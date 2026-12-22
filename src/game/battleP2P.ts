@@ -59,6 +59,7 @@ export interface BattleNetSnapshot {
 
 export type BattleP2PMessage =
   | { type: 'hello'; role: 'host' | 'guest' }
+  | { type: 'guest_ready' }
   | { type: 'start_match'; goalBreak: number }
   | {
       type: 'guest_summon';
@@ -80,7 +81,7 @@ export type BattleP2PMessage =
 export type P2PConnectionState = 'idle' | 'hosting' | 'connecting' | 'connected' | 'error' | 'closed';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const PEER_PREFIX = 'royalpoly-pvp-v1-';
+const PEER_PREFIX = 'royalpoly-pvp-v2-';
 
 export function generateRoomCode(): string {
   let code = '';
@@ -111,6 +112,8 @@ export class BattleP2PSession {
   private bc: BroadcastChannel | null = null;
   private transport: 'none' | 'webrtc' | 'broadcast' = 'none';
   private destroyed = false;
+  get local() { return this.transport === 'broadcast'; }
+  get connected() { return !this.destroyed && (this.local || !!this.conn?.open); }
   private guestId = Math.random().toString(36).slice(2);
   private joinTimer?: number;
   private onPageHide = () => this.destroy();

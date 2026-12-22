@@ -27,8 +27,12 @@ try {
   const start = async (p, mode) => {
     await p.locator('.mode-' + mode).click();
     await p.locator('.mode-intro-start-btn').click();
+    await p.locator('.mode-intro-start-btn').waitFor({ state: 'detached' });
   };
   await page.goto(base);
+  const balance = () => page.evaluate(() => JSON.parse(localStorage.getItem('royal-polygon-wallet-v1')).balance);
+  await page.evaluate(() => localStorage.setItem('royal-polygon-wallet-v1', JSON.stringify({balance:10,claimed:[],attempted:[],batch:[]})));
+  await page.reload();
   await page.getByTitle('소리 끄기').click();
   await page.getByTitle('소리 켜기').click();
   await page.locator('.hof-hub-btn').click();
@@ -43,6 +47,7 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('.hof-backdrop').waitFor({ state: 'detached' });
   console.log('PASS 음소거와 모드별 순위 탭');
+  assert.equal(await balance(),10);
 
   for (const mode of ['acid', 'monster', 'quiz', 'ice']) {
     await start(page, mode);
@@ -78,6 +83,7 @@ try {
   assert.equal(await danger.innerText(), before);
   await page.keyboard.press('Escape');
   await page.getByText(before, { exact: true }).waitFor({ state: 'hidden' });
+  assert.equal(await balance(),5);
   await home(page);
   console.log('PASS 회전, 배치 취소, 순위표 일시 정지와 재개');
 
@@ -86,19 +92,30 @@ try {
   await start(page, 'battle');
   await start(guest, 'battle');
   await page.locator('.battle-lobby-opt.is-host').click();
+  await page.locator('.battle-lobby-back').click();
+  assert.equal(await balance(),5);
+  await page.locator('.battle-lobby-opt.is-host').click();
   const code = await page.getByTestId('host-room-code').innerText();
   await guest.locator('.battle-lobby-opt.is-guest').click();
   const input = guest.getByLabel('입장코드');
   await input.fill('ab-cd');
   await input.press('Enter');
   assert.match(await guest.locator('.battle-p2p-status').innerText(), /6자리/);
+  assert.equal(await balance(),5);
+  await input.fill('000000');
+  await input.press('Enter');
+  await guest.locator('.battle-lobby-back').click();
+  assert.equal(await balance(),5);
+  await guest.locator('.battle-lobby-opt.is-guest').click();
   await input.fill(code.toLowerCase());
   await input.press('Enter');
   for (const p of [page, guest]) await p.locator('.battle-horiz-root').waitFor();
+  assert.equal(await balance(),3);
   await home(guest);
   await page.getByText(/대결이 종료됐어요/).waitFor();
   await page.locator('.battle-lobby-opt.is-solo').click();
   await page.locator('.battle-poly-grid--bottom').waitFor();
+  assert.equal(await balance(),2);
   await home(page);
   console.log('PASS 잘못된 입장코드, 두 탭 대결, 이탈 후 솔로 전환');
 
@@ -144,7 +161,10 @@ try {
   await page.locator('.is-highlight').getByText(nickname, { exact: true }).waitFor();
   await page.locator('.hof-close-btn').click();
   await page.getByText('바로 재도전').click();
+  assert.equal(await balance(),1);
   await page.locator('.mode-intro-start-btn').click();
+  await page.locator('.rm-tile').first().waitFor();
+  assert.equal(await balance(),0);
   assert.equal(await page.locator('.rm-tile:disabled').count(), 35);
   console.log('PASS 패배, 한글 닉네임 6자 제한, 조합 중 Enter, 저장 재시도, 로컬 등록, 재도전 초기화');
   const accepted = await page.evaluate(async () => {
