@@ -104,12 +104,12 @@ export async function fetchTop10(mode: HallOfFameMode): Promise<{
         };
       });
       return { entries: sortEntries(rows).slice(0, 10), source: 'firebase' };
-    } catch (err) {
+    } catch {
       const local = sortEntries(readLocalAll()[mode] ?? []).slice(0, 10);
       return {
         entries: local,
         source: 'local',
-        error: err instanceof Error ? err.message : 'Firebase 조회 실패',
+        error: '순위를 불러오는 중 일시적인 오류가 발생했습니다.',
       };
     }
   }
@@ -183,7 +183,7 @@ export async function submitHallOfFameEntry(params: {
       };
       const { entries } = await fetchTop10(params.mode);
       return { saved, top10: entries, source: 'firebase' };
-    } catch (err) {
+    } catch {
       const localEntry: HallOfFameEntry = {
         id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         mode: params.mode,
@@ -201,7 +201,7 @@ export async function submitHallOfFameEntry(params: {
         saved: localEntry,
         top10: updated,
         source: 'local',
-        error: err instanceof Error ? err.message : 'Firebase 저장 실패 (로컬에 임시 저장됨)',
+        error: '네트워크 오류로 임시 저장되었습니다.',
       };
     }
   }

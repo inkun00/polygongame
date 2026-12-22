@@ -117,11 +117,7 @@ export default function App() {
     setHofHighlightId(res.saved.id);
     setTop10Eligible(false);
     sound.playVictory();
-    setHofSaveMsg(
-      res.source === 'firebase'
-        ? `'${res.saved.nickname}' 기록이 Firebase 명예의 전당에 등록되었습니다!`
-        : `'${res.saved.nickname}' 기록이 명예의 전당(로컬)에 등록되었습니다!`
-    );
+    setHofSaveMsg(`'${res.saved.nickname}' 기록이 명예의 전당에 등록되었습니다!`);
   };
 
   const openHallOfFame = (targetMode?: HallOfFameMode) => {

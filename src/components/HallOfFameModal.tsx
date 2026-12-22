@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   fetchTop10,
   HALL_OF_FAME_MODES,
-  isSupabaseConfigured,
   type HallOfFameEntry,
   type HallOfFameMode,
 } from '../game/supabase';
@@ -31,7 +30,6 @@ export const HallOfFameModal: React.FC<Props> = ({
   const [selectedMode, setSelectedMode] = useState<HallOfFameMode>(initialMode);
   const [entries, setEntries] = useState<HallOfFameEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [source, setSource] = useState<'firebase' | 'local'>(isSupabaseConfigured ? 'firebase' : 'local');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -41,7 +39,6 @@ export const HallOfFameModal: React.FC<Props> = ({
     fetchTop10(selectedMode).then((res) => {
       if (!active) return;
       setEntries(res.entries);
-      setSource(res.source);
       setErrorMsg(res.error ?? null);
       setLoading(false);
     });
@@ -58,9 +55,6 @@ export const HallOfFameModal: React.FC<Props> = ({
         <div className="hof-header">
           <div className="hof-title-wrap">
             <h2><GameIcon name="trophy" size={24} /> 명예의 전당 (TOP 10)</h2>
-            <span className={`hof-db-badge ${source === 'firebase' ? 'is-live' : 'is-local'}`}>
-              {source === 'firebase' ? 'Firebase Firestore 실시간 연동' : '로컬 저장 (Firebase 설정 대기)'}
-            </span>
           </div>
           <button
             type="button"
