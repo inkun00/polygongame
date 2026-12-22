@@ -1,0 +1,624 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { sound } from '../game/audio';
+import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
+import { applySlopeAndLeveling, relaxCircles, resolveGridColumns } from '../game/physics2d';
+import type { ShapeItem } from '../game/types';
+import { WebGLStagePresenter } from '../game/webglRenderer';
+import { ComboHitOverlay } from './ComboHitOverlay';
+import { KingSprite } from './KingSprite';
+import { MissionChangePopup } from './MissionChangePopup';
+import { ShapeSvg } from './ShapeSvg';
+
+interface MonsterMission {
+  id: string;
+  badge: string;
+  prompt: string;
+  wrongHint: string;
+  filter: (s: ShapeItem) => boolean;
+}
+
+interface DoorTile {
+  id: string;
+  shape: ShapeItem;
+  theme: 'red' | 'gold' | 'green';
+  isTarget: boolean;
+  row: number;
+  col: number;
+  y: number;
+  vy: number;
+}
+
+interface TanRock {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  escaped: boolean;
+}
+
+const COLS = 7;
+const ROWS = 5;
+const BOARD_W = 472;
+const STAGE_H = 240;
+const TILE_GAP = 4;
+const TILE_SIZE = Math.floor((BOARD_W - 18 - (COLS - 1) * TILE_GAP) / COLS);
+const CELL_STEP = TILE_SIZE + TILE_GAP;
+const GRID_LEFT = Math.floor((BOARD_W - (COLS * TILE_SIZE + (COLS - 1) * TILE_GAP)) / 2);
+const GRID_TOP = STAGE_H;
+const TOTAL_H = STAGE_H + ROWS * TILE_SIZE + (ROWS - 1) * TILE_GAP + 18;
+
+const POOL: Array<{ shape: Omit<ShapeItem, 'id' | 'label'>; theme: DoorTile['theme'] }> = [
+  { shape: { svgType: 'regular-pent', isPolygon: true, isRegular: true, sides: 5, color: '#ef4444' }, theme: 'red' },
+  { shape: { svgType: 'irregular-pent', isPolygon: true, isRegular: false, sides: 5, color: '#22c55e' }, theme: 'green' },
+  { shape: { svgType: 'regular-hex', isPolygon: true, isRegular: true, sides: 6, color: '#eab308' }, theme: 'gold' },
+  { shape: { svgType: 'irregular-hex', isPolygon: true, isRegular: false, sides: 6, color: '#22c55e' }, theme: 'green' },
+  { shape: { svgType: 'rect', isPolygon: true, isRegular: false, sides: 4, color: '#eab308' }, theme: 'gold' },
+  { shape: { svgType: 'regular-oct', isPolygon: true, isRegular: true, sides: 8, color: '#ef4444' }, theme: 'red' },
+  { shape: { svgType: 'triangle', isPolygon: true, isRegular: false, sides: 3, color: '#22c55e' }, theme: 'green' },
+];
+
+const DOOR_MISSIONS: MonsterMission[] = [
+  {
+    id: 'md-pent',
+    badge: 'STAGE 1 / 5',
+    prompt: '오각형을 부숴 벽을 왼쪽으로 미세요!',
+    wrongHint: '변이 5개인 오각형만 찾아 부수세요!',
+    filter: (s) => s.sides === 5,
+  },
+  {
+    id: 'md-hex',
+    badge: 'STAGE 2 / 5',
+    prompt: '육각형을 부숴 벽을 왼쪽으로 미세요!',
+    wrongHint: '변이 6개인 육각형만 찾아 부수세요!',
+    filter: (s) => s.sides === 6,
+  },
+  {
+    id: 'md-irreg',
+    badge: 'STAGE 3 / 5',
+    prompt: '정다각형 아닌 다각형으로 벽을 미세요!',
+    wrongHint: '변이나 각의 크기가 서로 다른 다각형만 부수세요!',
+    filter: (s) => s.isPolygon && !s.isRegular,
+  },
+  {
+    id: 'md-reg',
+    badge: 'STAGE 4 / 5',
+    prompt: '정다각형만 골라 괴물 손을 막아내세요!',
+    wrongHint: '모든 변의 길이와 각의 크기가 같은 정다각형만 부수세요!',
+    filter: (s) => s.isRegular,
+  },
+  {
+    id: 'md-5plus',
+    badge: 'STAGE 5 / 5',
+    prompt: '최종! 변이 5개 이상인 다각형으로 돌파하세요!',
+    wrongHint: '오각형·육각형·팔각형처럼 변이 5개 이상인 다각형만 부수세요!',
+    filter: (s) => s.sides >= 5,
+  },
+];
+
+let uid = 0;
+
+function makeGrid(mission: MonsterMission): (DoorTile | null)[][] {
+  const g: (DoorTile | null)[][] = [];
+  let count = 0;
+  for (let r = 0; r < ROWS; r++) {
+    const row: (DoorTile | null)[] = [];
+    for (let c = 0; c < COLS; c++) {
+      const pick = POOL[Math.floor(Math.random() * POOL.length)];
+      const shape: ShapeItem = { ...pick.shape, id: `md-${++uid}`, label: '' };
+      const isTarget = mission.filter(shape);
+      if (isTarget) count++;
+      row.push({ id: shape.id, shape, theme: pick.theme, isTarget, row: r, col: c, y: r * CELL_STEP, vy: 0 });
+    }
+    g.push(row);
+  }
+  if (count < 7) {
+    const valids = POOL.filter((p) => mission.filter({ ...p.shape, id: '', label: '' }));
+    let safety = 0;
+    while (count < 8 && safety < 60 && valids.length > 0) {
+      safety++;
+      const r = Math.floor(Math.random() * ROWS);
+      const c = Math.floor(Math.random() * COLS);
+      const cur = g[r][c];
+      if (cur && !cur.isTarget) {
+        const pick = valids[Math.floor(Math.random() * valids.length)];
+        g[r][c] = {
+          id: `md-${++uid}`,
+          shape: { ...pick.shape, id: `md-${uid}`, label: '' },
+          theme: pick.theme,
+          isTarget: true,
+          row: r,
+          col: c,
+          y: r * CELL_STEP,
+          vy: 0,
+        };
+        count++;
+      }
+    }
+  }
+  return g;
+}
+
+function collapseCols(grid: (DoorTile | null)[][]): (DoorTile | null)[][] {
+  const next: (DoorTile | null)[][] = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+  for (let c = 0; c < COLS; c++) {
+    let w = ROWS - 1;
+    for (let r = ROWS - 1; r >= 0; r--) {
+      const t = grid[r][c];
+      if (t) {
+        next[w][c] = { ...t, row: w, col: c, vy: t.row !== w ? Math.max(t.vy, 60) : t.vy };
+        w--;
+      }
+    }
+  }
+  return next;
+}
+
+interface RoyalMonsterDoorProps {
+  onComplete: (score: number, mistakes: number) => void;
+  onDefeat?: (score: number, mistakes: number) => void;
+  onMistake: (msg: string) => void;
+}
+
+export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: _onComplete, onDefeat, onMistake }) => {
+  const [mIdx, setMIdx] = useState(0);
+  const [grid, setGrid] = useState<(DoorTile | null)[][]>(() => makeGrid(DOOR_MISSIONS[0]));
+  const [wrongId, setWrongId] = useState<string | null>(null);
+  const [clawOffset, setClawOffset] = useState(0); // 0 = far right, 85 = grabbing King (ONLY advances, never retreats!)
+  const [doorX, setDoorX] = useState(146); // Movable retaining wall position (pushed right by rocks, pushed LEFT by clearing tiles!)
+  const [wallDanger, setWallDanger] = useState(false);
+  const [missionPopupOpen, setMissionPopupOpen] = useState(false);
+  const pausedRef = useRef(false);
+  const [showGuide, setShowGuide] = useState(true);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gridRef = useRef<(DoorTile | null)[][]>(grid);
+  const tileElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const rocksRef = useRef<TanRock[]>([]);
+  const clawRef = useRef(8);
+  const doorXRef = useRef(146);
+  const scoreRef = useRef(0);
+  const mistakesRef = useRef(0);
+  const doneRef = useRef(false);
+  const dangerRef = useRef(false);
+  const grabTimerRef = useRef(0);
+  const [comboPopup, setComboPopup] = useState<ComboPopupState | null>(null);
+  const mIdxRef = useRef(0);
+  const streakRef = useRef(0);
+  const comboIdRef = useRef(0);
+  const wrongTimerRef = useRef<number | null>(null);
+  const nextTimerRef = useRef<number | null>(null);
+  const comboTimerRef = useRef<number | null>(null);
+  const mission = DOOR_MISSIONS[mIdx % DOOR_MISSIONS.length];
+
+  useEffect(() => {
+    gridRef.current = grid;
+  }, [grid]);
+
+  useEffect(() => {
+    mIdxRef.current = mIdx;
+  }, [mIdx]);
+
+  useEffect(() => {
+    return () => {
+      if (wrongTimerRef.current) window.clearTimeout(wrongTimerRef.current);
+      if (nextTimerRef.current) window.clearTimeout(nextTimerRef.current);
+      if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
+    };
+  }, []);
+
+  // Pre-seed tan/brown boulder wall once on mount (keep door, boulders & advancing monster hand continuous!)
+  useEffect(() => {
+    const arr: TanRock[] = [];
+    for (let i = 0; i < 85; i++) {
+      const t = Math.random();
+      arr.push({
+        x: 16 + t * 145,
+        y: STAGE_H - 14 - Math.pow(1 - t, 0.7) * Math.random() * 155,
+        vx: (Math.random() - 0.5) * 16,
+        vy: 0,
+        r: 10.5 + Math.random() * 4.5,
+        escaped: false,
+      });
+    }
+    rocksRef.current = arr;
+    clawRef.current = 8;
+    doorXRef.current = 146;
+    setClawOffset(8);
+    setDoorX(146);
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const webgl = new WebGLStagePresenter(canvas, BOARD_W, TOTAL_H, 'door', dpr);
+    const ctx = webgl.drawCtx;
+
+    let rafId = 0;
+    let last = performance.now();
+    let uiAccum = 0;
+    let rockSpawnTick = 0;
+    let handEl = document.querySelector<HTMLImageElement>('.door-monster-hand');
+
+    const getColFloorY = (col: number) => {
+      if (col < 0 || col >= COLS) return STAGE_H;
+      for (let r = 0; r < ROWS; r++) {
+        const t = gridRef.current[r]?.[col];
+        if (t) return GRID_TOP + t.y;
+      }
+      return TOTAL_H - 8;
+    };
+
+    const frame = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.035);
+      last = now;
+      if (pausedRef.current) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
+
+      // Tile gravity physics
+      const gGrid = gridRef.current;
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const t = gGrid[r]?.[c];
+          if (!t) continue;
+          const targetY = t.row * CELL_STEP;
+          if (t.y < targetY || t.vy !== 0) {
+            t.vy += 2200 * dt;
+            t.y += t.vy * dt;
+            if (t.y >= targetY) {
+              t.y = targetY;
+              t.vy = t.vy > 180 ? -t.vy * 0.2 : 0;
+            }
+          }
+          const el = tileElsRef.current.get(t.id);
+          if (el) el.style.transform = `translate3d(0, ${t.y.toFixed(1)}px, 0)`;
+        }
+      }
+
+      // Monster hand ONLY advances leftward — never retreats! Balanced cap across all 5 stages so Stage 4-5 stay winnable!
+      if (!doneRef.current) {
+        const stageMult = 1 + mIdxRef.current * 0.12;
+        clawRef.current = Math.min(54, clawRef.current + 0.72 * stageMult * dt);
+        doorXRef.current = Math.min(248, doorXRef.current + 2.4 * stageMult * dt);
+        uiAccum += dt;
+        if (uiAccum >= 0.06) {
+          uiAccum = 0;
+          setClawOffset(clawRef.current);
+          setDoorX(doorXRef.current);
+        }
+        // Shift monster hand vertically to actively menace the King
+        if (!handEl) handEl = document.querySelector<HTMLImageElement>('.door-monster-hand');
+        if (handEl) {
+          const bobY = Math.sin(now * 0.0032) * 16;
+          handEl.style.transform = `translateY(${bobY.toFixed(1)}px)`;
+        }
+
+        // Check real visible contact between the monster claw fingertip and the King's back/cape
+        const kingEl = document.querySelector<HTMLElement>('.door-king');
+        if (handEl && kingEl) {
+          const hRect = handEl.getBoundingClientRect();
+          const kRect = kingEl.getBoundingClientRect();
+          // Account for transparent sprite padding (~16px left of claw tip, ~32px right of king's cape)
+          const clawTipX = hRect.left + 16;
+          const kingBackX = kRect.right - 32;
+          const gap = clawTipX - kingBackX;
+          const isNear = gap <= 26;
+          if (isNear !== dangerRef.current) {
+            dangerRef.current = isNear;
+            setWallDanger(isNear);
+          }
+          if (gap <= 0) {
+            grabTimerRef.current += dt;
+            if (grabTimerRef.current >= 0.16) {
+              doneRef.current = true;
+              if (nextTimerRef.current) window.clearTimeout(nextTimerRef.current);
+              sound.playDefeat();
+              onDefeat?.(scoreRef.current, mistakesRef.current);
+            }
+          } else {
+            grabTimerRef.current = Math.max(0, grabTimerRef.current - dt * 0.5);
+          }
+        }
+
+        // Drop new tan boulders from the upper-left ceiling over time!
+        rockSpawnTick += dt;
+        const aliveRocks = rocksRef.current.filter((r) => !r.escaped).length;
+        if (rockSpawnTick >= 1.5 && aliveRocks < 135) {
+          rockSpawnTick = 0;
+          for (let i = 0; i < 2; i++) {
+            rocksRef.current.push({
+              x: 24 + Math.random() * 125,
+              y: -10 - Math.random() * 16,
+              vx: (Math.random() - 0.5) * 28,
+              vy: 95 + Math.random() * 35,
+              r: 10.5 + Math.random() * 4.5,
+              escaped: false,
+            });
+          }
+        }
+      }
+
+      // Tan boulder physics pouring in from the LEFT up to the full-height retaining wall!
+      const rocks = rocksRef.current;
+      const wallRightBound = Math.max(84, doorXRef.current);
+      const DOOR_TOP_Y = 0;
+      let wallPressCount = 0;
+
+      applySlopeAndLeveling(rocks, dt, 130, 32, 10, wallRightBound);
+
+      const enforceDoorBounds = (b: typeof rocks[number], updateVel: boolean, countPress: boolean) => {
+        if (b.x - b.r < 10) {
+          b.x = 10 + b.r;
+          if (updateVel && b.vx < 0) b.vx = -b.vx * 0.3;
+        }
+        // Only collide with the actual wooden door vertical face (y in [DOOR_TOP_Y, STAGE_H])
+        if (b.y < STAGE_H && b.y + b.r > DOOR_TOP_Y && b.x + b.r >= wallRightBound - 1) {
+          if (countPress) wallPressCount++;
+          b.x = wallRightBound - b.r;
+          if (updateVel && b.vx > 0) b.vx = -b.vx * 0.3;
+        }
+        resolveGridColumns(b, GRID_LEFT, CELL_STEP, COLS, GRID_TOP, getColFloorY, 0.14, 0.9, updateVel);
+      };
+
+      for (const b of rocks) {
+        if (b.escaped) continue;
+        b.vy += 600 * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        enforceDoorBounds(b, true, true);
+        if (b.y > TOTAL_H + 18) b.escaped = true;
+      }
+
+      // Exact symmetric solid-volume relaxation (0.5 split, full radius) + final de-overlap pass
+      relaxCircles(rocks, 4, (p) => enforceDoorBounds(p as typeof rocks[number], false, false));
+
+      // Extra boulder pressure physically accelerates the wooden wall rightward!
+      if (!doneRef.current && wallPressCount > 0) {
+        doorXRef.current = Math.min(248, doorXRef.current + Math.min(18, wallPressCount * 0.9) * dt);
+      }
+
+      // Render tan boulders strictly clipped to LEFT of the full-height retaining wall + cleared empty grid cavities!
+      ctx.clearRect(0, 0, BOARD_W, TOTAL_H);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, wallRightBound, GRID_TOP);
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (!gridRef.current[r]?.[c]) {
+            ctx.rect(
+              GRID_LEFT + c * CELL_STEP - 2,
+              GRID_TOP + r * CELL_STEP - 2,
+              TILE_SIZE + 4,
+              TILE_SIZE + 4
+            );
+          }
+        }
+      }
+      ctx.clip();
+      for (const b of rocks) {
+        if (b.escaped) continue;
+        const grad = ctx.createRadialGradient(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.1, b.x, b.y, b.r * 1.15);
+        grad.addColorStop(0, '#d6a97a');
+        grad.addColorStop(0.6, '#92623a');
+        grad.addColorStop(1, '#4e311a');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(40, 22, 10, 0.72)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      webgl.present(now * 0.001);
+      rafId = requestAnimationFrame(frame);
+    };
+
+    rafId = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(rafId);
+      webgl.dispose();
+    };
+  }, []);
+
+  const handleTileClick = (tile: DoorTile) => {
+    if (doneRef.current || nextTimerRef.current) return;
+    if (tile.isTarget) {
+      if (showGuide) setShowGuide(false);
+      streakRef.current += 1;
+      const bonus = computeComboBonus(streakRef.current);
+      if (streakRef.current >= 2) {
+        sound.playCombo(streakRef.current);
+        setComboPopup(buildComboPopup(streakRef.current, ++comboIdRef.current));
+        if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
+        comboTimerRef.current = window.setTimeout(() => setComboPopup(null), 1000);
+      } else {
+        sound.playSnap();
+      }
+      scoreRef.current += 80 + bonus;
+      // Clearing a puzzle tile pushes the wooden wall & King LEFT away from the monster hand!
+      // Monster hand NEVER moves backward!
+      doorXRef.current = Math.max(84, doorXRef.current - 22);
+      setDoorX(doorXRef.current);
+
+      const working = gridRef.current.map((row) => row.map((c) => (c ? { ...c } : null)));
+      working[tile.row][tile.col] = null;
+      const collapsed = collapseCols(working);
+      gridRef.current = collapsed;
+      setGrid(collapsed);
+
+      const rem = collapsed.flat().filter((t): t is DoorTile => Boolean(t && t.isTarget)).length;
+      if (rem === 0) {
+        sound.playRescue(2);
+        nextTimerRef.current = window.setTimeout(() => {
+          nextTimerRef.current = null;
+          const nextIdx = mIdx + 1;
+          const nextMission = DOOR_MISSIONS[nextIdx % DOOR_MISSIONS.length];
+          scoreRef.current += 200 + nextIdx * 40;
+          // Keep existing board while enough tiles remain, OR refill cleanly when board is nearly empty so endless stages never softlock!
+          const surviving = gridRef.current.flat().filter(Boolean).length;
+          let live: (DoorTile | null)[][];
+          if (surviving < 10) {
+            live = makeGrid(nextMission);
+          } else {
+            live = gridRef.current.map((row) =>
+              row.map((cell) => (cell ? { ...cell, isTarget: nextMission.filter(cell.shape) } : null))
+            );
+            let targetCnt = live.flat().filter((t): t is DoorTile => Boolean(t && t.isTarget)).length;
+            const valids = POOL.filter((p) => nextMission.filter({ ...p.shape, id: '', label: '' }));
+            if (targetCnt < 4 && valids.length > 0) {
+              for (let r = 0; r < ROWS && targetCnt < 5; r++) {
+                for (let c = 0; c < COLS && targetCnt < 5; c++) {
+                  const cur = live[r][c];
+                  if (cur && !cur.isTarget) {
+                    const pick = valids[targetCnt % valids.length];
+                    live[r][c] = {
+                      ...cur,
+                      shape: { ...pick.shape, id: cur.id, label: '' },
+                      theme: pick.theme,
+                      isTarget: true,
+                    };
+                    targetCnt++;
+                  }
+                }
+              }
+            }
+            if (targetCnt === 0) {
+              live = makeGrid(nextMission);
+            }
+          }
+          // Reward clearing a stage by pushing the retaining wall solidly leftward (monster hand still never retreats!)
+          doorXRef.current = Math.max(84, doorXRef.current - 34);
+          setDoorX(doorXRef.current);
+          grabTimerRef.current = 0;
+          gridRef.current = live;
+          setMIdx(nextIdx);
+          setGrid(live);
+          pausedRef.current = true;
+          setMissionPopupOpen(true);
+        }, 450);
+      }
+    } else {
+      streakRef.current = 0;
+      setComboPopup(null);
+      sound.playError();
+      mistakesRef.current += 1;
+      // On wrong tile, rocks surge right & monster hand lunges closer!
+      doorXRef.current = Math.min(248, doorXRef.current + 12);
+      setDoorX(doorXRef.current);
+      clawRef.current = Math.min(82, clawRef.current + 8);
+      setClawOffset(clawRef.current);
+      setWrongId(tile.id);
+      onMistake(mission.wrongHint);
+      if (wrongTimerRef.current) window.clearTimeout(wrongTimerRef.current);
+      wrongTimerRef.current = window.setTimeout(() => setWrongId(null), 400);
+    }
+  };
+
+  const remaining = grid.flat().filter((t): t is DoorTile => Boolean(t && t.isTarget)).length;
+
+  return (
+    <div className="door-root">
+      <div className="mine-mission-bar">
+        <span className="mine-mission-badge">{mission.badge}</span>
+        <span className="mine-mission-title">{mission.prompt}</span>
+        <span className="mine-mission-count">남음 {remaining}</span>
+      </div>
+
+      <div className="door-stage" style={{ height: `${TOTAL_H}px` }}>
+        <div className="door-dungeon" style={{ height: `${STAGE_H}px` }}>
+          <img src="/assets/castle-bg.jpg" alt="" className="mine-bg-img" draggable={false} />
+          <div className="door-dungeon-tint" />
+          <div className={`door-wood-door ${wallDanger ? 'is-danger' : ''}`} style={{ left: `${doorX}px` }} />
+          <KingSprite
+            mood="push"
+            height={134}
+            className="door-king is-flip-x"
+            style={{ left: `${doorX + 24}px` }}
+          />
+          <img
+            src="/assets/monster-hand.png"
+            alt="괴물 손"
+            className="door-monster-hand"
+            style={{ right: `${-78 + clawOffset * 1.15}px` }}
+            draggable={false}
+          />
+          <ComboHitOverlay combo={comboPopup} />
+        </div>
+
+        {/* Cream tile grid matching vzHk7GitEOc! */}
+        <div className="door-grid" style={{ top: `${GRID_TOP}px`, height: `${TOTAL_H - GRID_TOP}px` }}>
+          {Array.from({ length: ROWS }, (_, r) =>
+            Array.from({ length: COLS }, (_, c) => (
+              <div
+                key={`ds-${r}-${c}`}
+                className="rm-slot-cream"
+                style={{
+                  left: `${GRID_LEFT + c * CELL_STEP}px`,
+                  top: `${r * CELL_STEP}px`,
+                  width: `${TILE_SIZE}px`,
+                  height: `${TILE_SIZE}px`,
+                }}
+              />
+            ))
+          )}
+          {grid.flat().filter((t): t is DoorTile => Boolean(t)).map((tile) => {
+            const isGuideTarget =
+              showGuide &&
+              mIdx === 0 &&
+              grid.flat().find((t): t is DoorTile => Boolean(t && t.isTarget))?.id === tile.id;
+            return (
+              <button
+                key={tile.id}
+                ref={(el) => {
+                  if (el) tileElsRef.current.set(tile.id, el);
+                  else tileElsRef.current.delete(tile.id);
+                }}
+                type="button"
+                onClick={() => handleTileClick(tile)}
+                style={{
+                  left: `${GRID_LEFT + tile.col * CELL_STEP}px`,
+                  top: '0px',
+                  width: `${TILE_SIZE}px`,
+                  height: `${TILE_SIZE}px`,
+                  transform: `translate3d(0, ${tile.y.toFixed(1)}px, 0)`,
+                }}
+                className={`rm-tile rm-tile--${tile.theme} ${wrongId === tile.id ? 'is-wrong' : ''}`}
+              >
+                <span className="rm-tile-gloss" />
+                <ShapeSvg type={tile.shape.svgType} fill="rgba(255,255,255,0.95)" stroke="rgba(15,23,42,0.55)" size={Math.floor(TILE_SIZE * 0.68)} />
+                {isGuideTarget && <span className="guide-hand" aria-hidden="true">👆</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        <canvas ref={canvasRef} className="mine-physics-canvas" aria-hidden="true" />
+
+        {missionPopupOpen && (
+          <MissionChangePopup
+            badge={mission.badge}
+            shapeName={mission.prompt.split(' ')[0].replace(/(을|를|이|가)$/, '')}
+            prompt={mission.prompt}
+            onConfirm={() => {
+              sound.playClick();
+              pausedRef.current = false;
+              setMissionPopupOpen(false);
+            }}
+          />
+        )}
+      </div>
+
+      <div className="mine-footer-bar">
+        <div className="mine-stat-pill">👹 괴물 위험도 {Math.round((clawOffset / 82) * 100)}%</div>
+        <div className="mine-stat-pill" style={{ color: '#fde047', borderColor: '#facc15' }}>
+          🚪 문지기 방어 중
+        </div>
+      </div>
+    </div>
+  );
+};
