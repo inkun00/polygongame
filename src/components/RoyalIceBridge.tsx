@@ -5,6 +5,7 @@ import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../gam
 import { ColumnLiquidFlow, SmoothLiquidPool } from '../game/fluidRenderer';
 import { WebGLStagePresenter } from '../game/webglRenderer';
 import { ComboHitOverlay } from './ComboHitOverlay';
+import { GameIcon } from './GameIcon';
 import { InteractiveDiagonalPad } from './InteractiveDiagonalPad';
 import { KingSprite } from './KingSprite';
 
@@ -48,18 +49,63 @@ interface IceSpark {
   color: string;
 }
 
-const PAIR_POOL: PairDef[] = [
-  { pairId: 'tri', shapeLabel: '삼각형', sides: 3, clue: '대각선\n0개', hint: '삼각형은 모든 꼭짓점이 이웃해 대각선이 0개예요!' },
-  { pairId: 'quad', shapeLabel: '사각형', sides: 4, clue: '대각선\n2개', hint: '사각형은 마주 보는 꼭짓점을 이어 대각선이 2개예요!' },
-  { pairId: 'pent', shapeLabel: '오각형', sides: 5, clue: '대각선\n5개', hint: '오각형은 별 모양처럼 대각선이 모두 5개예요!' },
-  { pairId: 'hex', shapeLabel: '육각형', sides: 6, clue: '대각선\n9개', hint: '육각형은 6×3÷2 = 대각선이 9개예요!' },
-  { pairId: 'hept', shapeLabel: '칠각형', sides: 7, clue: '변 7개\n꼭짓점 7', hint: '칠각형은 선분 7개와 꼭짓점 7개로 이루어져요!' },
-  { pairId: 'oct', shapeLabel: '정팔각형', sides: 8, clue: '같은 변\n8개', hint: '정팔각형은 길이와 각이 모두 같은 변 8개 도형이에요!' },
-  { pairId: 'dec', shapeLabel: '정십각형', sides: 10, clue: '같은 변\n10개', hint: '정십각형은 선분 10개의 길이가 모두 같아요!' },
-  { pairId: 'diag', shapeLabel: '대각선', clue: '이웃 않은\n꼭짓점 선', hint: '대각선은 이웃하지 않은 두 꼭짓점을 이은 선분이에요!' },
-  { pairId: 'poly', shapeLabel: '다각형', clue: '선분으로만\n둘러싼 도형', hint: '곡선 없이 곧은 선분으로만 둘러싸인 도형이 다각형이에요!' },
-  { pairId: 'reg', shapeLabel: '정다각형', clue: '모든 변·각\n모두 같음', hint: '모든 변의 길이와 모든 각의 크기가 같은 도형이에요!' },
+// 40 distinct, curriculum-aligned Grade 4-2 Unit 6 polygon matching pairs (4 full non-repeating tiers!)
+const ICE_TIERS: PairDef[][] = [
+  // Tier 1: Core Polygons & Total Diagonals (10 pairs)
+  [
+    { pairId: 'tri', shapeLabel: '삼각형', sides: 3, clue: '대각선\n0개', hint: '삼각형은 모든 꼭짓점이 이웃해 대각선이 0개예요!' },
+    { pairId: 'quad', shapeLabel: '사각형', sides: 4, clue: '대각선\n2개', hint: '사각형은 마주 보는 꼭짓점을 이어 대각선이 2개예요!' },
+    { pairId: 'pent', shapeLabel: '오각형', sides: 5, clue: '대각선\n5개', hint: '오각형은 별 모양처럼 대각선이 모두 5개예요!' },
+    { pairId: 'hex', shapeLabel: '육각형', sides: 6, clue: '대각선\n9개', hint: '육각형은 6×3÷2 = 대각선이 9개예요!' },
+    { pairId: 'hept', shapeLabel: '칠각형', sides: 7, clue: '대각선\n14개', hint: '칠각형은 7×4÷2 = 대각선이 14개예요!' },
+    { pairId: 'oct', shapeLabel: '팔각형', sides: 8, clue: '대각선\n20개', hint: '팔각형은 8×5÷2 = 대각선이 20개예요!' },
+    { pairId: 'nona', shapeLabel: '구각형', sides: 9, clue: '변 9개\n꼭짓점 9', hint: '구각형은 변 9개와 꼭짓점 9개로 이루어져요!' },
+    { pairId: 'dec', shapeLabel: '정십각형', sides: 10, clue: '같은 변\n10개', hint: '정십각형은 선분 10개의 길이가 모두 같아요!' },
+    { pairId: 'diag', shapeLabel: '대각선', clue: '이웃 않은\n꼭짓점 선', hint: '대각선은 이웃하지 않은 두 꼭짓점을 이은 선분이에요!' },
+    { pairId: 'poly', shapeLabel: '다각형', clue: '선분으로만\n둘러싼 도형', hint: '곡선 없이 곧은 선분으로만 둘러싸인 도형이 다각형이에요!' },
+  ],
+  // Tier 2: Quadrilateral Diagonals & Regular Polygon Angles (10 pairs)
+  [
+    { pairId: 'reg', shapeLabel: '정다각형', clue: '모든 변·각\n모두 같음', hint: '모든 변의 길이와 모든 각의 크기가 같은 도형이에요!' },
+    { pairId: 'sq-diag', shapeLabel: '정사각형', sides: 4, clue: '대각선 같음\n서로 수직', hint: '정사각형은 두 대각선의 길이가 같고 서로 수직으로 만나요!' },
+    { pairId: 'rhomb', shapeLabel: '마름모', sides: 4, clue: '두 대각선\n서로 수직', hint: '마름모는 두 대각선이 서로 수직(90°)으로 만나요!' },
+    { pairId: 'rect-d', shapeLabel: '직사각형', sides: 4, clue: '두 대각선\n길이 같음', hint: '직사각형은 두 대각선의 길이가 서로 같아요!' },
+    { pairId: 'para-d', shapeLabel: '평행사변형', sides: 4, clue: '대각선 서로\n이등분', hint: '평행사변형은 두 대각선이 서로 다른 것을 똑같이 둘로 나눠요!' },
+    { pairId: 'ang-3', shapeLabel: '정삼각형', sides: 3, clue: '한 각 크기\n60°', hint: '정삼각형은 180° ÷ 3 = 한 각이 60°예요!' },
+    { pairId: 'ang-5', shapeLabel: '정오각형', sides: 5, clue: '한 각 크기\n108°', hint: '정오각형은 540° ÷ 5 = 한 각이 108°예요!' },
+    { pairId: 'ang-6', shapeLabel: '정육각형', sides: 6, clue: '한 각 크기\n120°', hint: '정육각형은 720° ÷ 6 = 한 각이 120°예요!' },
+    { pairId: 'ang-8', shapeLabel: '정팔각형', sides: 8, clue: '한 각 크기\n135°', hint: '정팔각형은 1080° ÷ 8 = 한 각이 135°예요!' },
+    { pairId: 'trap-p', shapeLabel: '사다리꼴', sides: 4, clue: '마주보는\n한 쌍 평행', hint: '사다리꼴은 평행한 변이 한 쌍 있는 사각형이에요!' },
+  ],
+  // Tier 3: Single-Vertex Diagonals & Interior Angle Sums (10 pairs)
+  [
+    { pairId: 'vtx-4', shapeLabel: '사각형\n한 꼭짓점', sides: 4, clue: '대각선\n1개 긋기', hint: '사각형의 한 꼭짓점에서는 대각선을 4 - 3 = 1개 그을 수 있어요!' },
+    { pairId: 'vtx-5', shapeLabel: '오각형\n한 꼭짓점', sides: 5, clue: '대각선\n2개 긋기', hint: '오각형의 한 꼭짓점에서는 대각선을 5 - 3 = 2개 그을 수 있어요!' },
+    { pairId: 'vtx-6', shapeLabel: '육각형\n한 꼭짓점', sides: 6, clue: '대각선\n3개 긋기', hint: '육각형의 한 꼭짓점에서는 대각선을 6 - 3 = 3개 그을 수 있어요!' },
+    { pairId: 'vtx-7', shapeLabel: '칠각형\n한 꼭짓점', sides: 7, clue: '대각선\n4개 긋기', hint: '칠각형의 한 꼭짓점에서는 대각선을 7 - 3 = 4개 그을 수 있어요!' },
+    { pairId: 'vtx-8', shapeLabel: '팔각형\n한 꼭짓점', sides: 8, clue: '대각선\n5개 긋기', hint: '팔각형의 한 꼭짓점에서는 대각선을 8 - 3 = 5개 그을 수 있어요!' },
+    { pairId: 'sum-3', shapeLabel: '삼각형\n내각의 합', sides: 3, clue: '세 각의 합\n180°', hint: '삼각형의 세 각을 모두 더하면 180°예요!' },
+    { pairId: 'sum-4', shapeLabel: '사각형\n내각의 합', sides: 4, clue: '네 각의 합\n360°', hint: '사각형은 삼각형 2개로 나뉘어 180° × 2 = 360°예요!' },
+    { pairId: 'sum-5', shapeLabel: '오각형\n내각의 합', sides: 5, clue: '다섯 각 합\n540°', hint: '오각형은 삼각형 3개로 나뉘어 180° × 3 = 540°예요!' },
+    { pairId: 'sum-6', shapeLabel: '육각형\n내각의 합', sides: 6, clue: '여섯 각 합\n720°', hint: '육각형은 삼각형 4개로 나뉘어 180° × 4 = 720°예요!' },
+    { pairId: 'nonpoly', shapeLabel: '비다각형', clue: '곡선·열린\n도형 포함', hint: '원이나 부채꼴처럼 곡선이 있거나 열린 도형은 비다각형이에요!' },
+  ],
+  // Tier 4: Regular Polygon Perimeter, Reverse Side Length & Tiling Splits (10 pairs)
+  [
+    { pairId: 'per-3', shapeLabel: '정삼각형\n한 변 7cm', sides: 3, clue: '둘레 길이\n21cm', hint: '정삼각형은 7cm × 3 = 둘레 21cm예요!' },
+    { pairId: 'per-4', shapeLabel: '정사각형\n한 변 6cm', sides: 4, clue: '둘레 길이\n24cm', hint: '정사각형은 6cm × 4 = 둘레 24cm예요!' },
+    { pairId: 'per-5', shapeLabel: '정오각형\n한 변 5cm', sides: 5, clue: '둘레 길이\n25cm', hint: '정오각형은 5cm × 5 = 둘레 25cm예요!' },
+    { pairId: 'per-6', shapeLabel: '정육각형\n한 변 8cm', sides: 6, clue: '둘레 길이\n48cm', hint: '정육각형은 8cm × 6 = 둘레 48cm예요!' },
+    { pairId: 'per-8', shapeLabel: '정팔각형\n한 변 4cm', sides: 8, clue: '둘레 길이\n32cm', hint: '정팔각형은 4cm × 8 = 둘레 32cm예요!' },
+    { pairId: 'rev-6', shapeLabel: '정육각형\n둘레 42cm', sides: 6, clue: '한 변 길이\n7cm', hint: '42cm ÷ 6변 = 한 변은 7cm예요!' },
+    { pairId: 'rev-5', shapeLabel: '정오각형\n둘레 45cm', sides: 5, clue: '한 변 길이\n9cm', hint: '45cm ÷ 5변 = 한 변은 9cm예요!' },
+    { pairId: 'rev-4', shapeLabel: '정사각형\n둘레 44cm', sides: 4, clue: '한 변 길이\n11cm', hint: '44cm ÷ 4변 = 한 변은 11cm예요!' },
+    { pairId: 'split-6', shapeLabel: '정육각형\n조각 분할', sides: 6, clue: '정삼각형\n6개 조합', hint: '정육각형은 정삼각형 모양 조각 6개로 빈틈없이 채울 수 있어요!' },
+    { pairId: 'split-5', shapeLabel: '오각형\n대각선 분할', sides: 5, clue: '삼각형 3개\n만들기', hint: '오각형 한 꼭짓점에서 대각선 2개를 그으면 삼각형 3개로 나뉘어요!' },
+  ],
 ];
+
+const ALL_ICE_PAIRS: PairDef[] = ICE_TIERS.flat();
 
 // Denser 5x4 = 20 compact ice crystal cards + TALL 306px rising-water chamber!
 const COLS = 5;
@@ -86,21 +132,25 @@ function shuffle<T>(arr: T[]): T[] {
   return c;
 }
 
-const EXTRA_STAGE_PAIRS: PairDef[] = [
-  { pairId: 'sq-diag', shapeLabel: '정사각형', sides: 4, clue: '대각선 같음\n서로 수직', hint: '정사각형은 두 대각선의 길이가 같고 서로 수직으로 만나요!' },
-  { pairId: 'rhomb', shapeLabel: '마름모', sides: 4, clue: '두 대각선\n서로 수직', hint: '마름모는 두 대각선이 서로 수직(90°)으로 만나요!' },
-  { pairId: 'rect-d', shapeLabel: '직사각형', sides: 4, clue: '두 대각선\n길이 같음', hint: '직사각형은 두 대각선의 길이가 서로 같아요!' },
-  { pairId: 'ang-5', shapeLabel: '정오각형', sides: 5, clue: '한 각 크기\n108°', hint: '정오각형은 540° ÷ 5 = 한 각이 108°예요!' },
-  { pairId: 'ang-6', shapeLabel: '정육각형', sides: 6, clue: '한 각 크기\n120°', hint: '정육각형은 720° ÷ 6 = 한 각이 120°예요!' },
-  { pairId: 'vtx-6', shapeLabel: '육각형\n한 꼭짓점', sides: 6, clue: '대각선\n3개 긋기', hint: '육각형의 한 꼭짓점에서는 대각선을 6 - 3 = 3개 그을 수 있어요!' },
-];
-
 function buildIceGrid(stageNum: number): (IceTile | null)[][] {
-  // Stage 1 uses core 10 pairs; Stages 2..5 blend in quadrilateral-diagonal & polygon-angle pairs from 기본1·2·3!
-  const activePairs =
-    stageNum <= 1
-      ? PAIR_POOL
-      : [...PAIR_POOL.slice(0, 6), ...shuffle(EXTRA_STAGE_PAIRS).slice(0, 4)];
+  // Stages 1..4 walk through all 4 distinct 10-pair tiers (40 unique pairs, zero repeats!);
+  // Stage 5+ shuffles across all 40 pairs while guaranteeing unique shape labels & unique clues on the board!
+  let activePairs: PairDef[];
+  if (stageNum >= 1 && stageNum <= ICE_TIERS.length) {
+    activePairs = ICE_TIERS[stageNum - 1];
+  } else {
+    const picked: PairDef[] = [];
+    const usedShapes = new Set<string>();
+    const usedClues = new Set<string>();
+    for (const cand of shuffle(ALL_ICE_PAIRS)) {
+      if (usedShapes.has(cand.shapeLabel) || usedClues.has(cand.clue)) continue;
+      picked.push(cand);
+      usedShapes.add(cand.shapeLabel);
+      usedClues.add(cand.clue);
+      if (picked.length >= 10) break;
+    }
+    activePairs = picked;
+  }
   const raw: Omit<IceTile, 'row' | 'col' | 'y' | 'vy'>[] = [];
   activePairs.forEach((p, idx) => {
     const shapeTheme = THEMES[idx % THEMES.length];
@@ -557,7 +607,7 @@ export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onC
       <div className="mine-mission-bar">
         <span className="mine-mission-badge">STAGE {gameStage} · 짝 {pairsLeft}/10</span>
         <span className="mine-mission-title">도형을 눌러 대각선을 직접 긋고 짝을 맞추세요!</span>
-        <span className="mine-mission-count">⭐ {score}</span>
+        <span className="mine-mission-count"><GameIcon name="star" size={16} /> {score}</span>
       </div>
 
       {/* Left-side Interactive Enlarged Polygon Diagonal Scratchpad Popup */}
