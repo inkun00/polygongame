@@ -67,18 +67,21 @@ function readLocalAll(): Record<string, HallOfFameEntry[]> {
     const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return typeof parsed === 'object' && parsed !== null ? parsed : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    for (const { id } of HALL_OF_FAME_MODES) {
+      if (!Array.isArray(parsed[id])) delete parsed[id];
+      else parsed[id] = parsed[id].filter((row: HallOfFameEntry) =>
+        row?.mode === id && typeof row.nickname === 'string' &&
+        Number.isFinite(row.score) && Number.isFinite(row.mistakes));
+    }
+    return parsed;
   } catch {
     return {};
   }
 }
 
 function writeLocalAll(data: Record<string, HallOfFameEntry[]>): void {
-  try {
-    window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore storage quota errors
-  }
+  window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
 }
 
 export async function fetchTop10(mode: HallOfFameMode): Promise<{

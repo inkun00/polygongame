@@ -6,11 +6,15 @@ export interface ScratchPolygonSpec {
   label: string;
   sides: number;
   stroke?: string;
+  /** Optional card vertices in a 40 × 40 viewBox. */
+  cardVertices?: ReadonlyArray<readonly [number, number]>;
 }
 
 interface InteractiveDiagonalPadProps {
   polygons: ScratchPolygonSpec[];
   showSum?: boolean;
+  defaultNote?: string;
+  singleVertexMode?: boolean;
 }
 
 function getPolyVertices(sides: number, cx: number, cy: number, r: number): Array<{ x: number; y: number }> {
@@ -37,21 +41,28 @@ function edgeKey(a: number, b: number): string {
  * Students click or drag between non-adjacent vertices to draw diagonals directly
  * and count them live (supports 1 polygon or multiple polygons summed together).
  */
-export const InteractiveDiagonalPad: React.FC<InteractiveDiagonalPadProps> = ({ polygons, showSum = false }) => {
+export const InteractiveDiagonalPad: React.FC<InteractiveDiagonalPadProps> = ({
+  polygons,
+  showSum = false,
+  defaultNote = '꼭짓점 두 개를 이어 대각선을 직접 그어 보세요!',
+  singleVertexMode = false,
+}) => {
   const [edgesMap, setEdgesMap] = useState<Record<string, string[]>>({});
+  const [anchorMap, setAnchorMap] = useState<Record<string, number>>({});
   const [selected, setSelected] = useState<{ polyId: string; idx: number } | null>(null);
   const [dragPt, setDragPt] = useState<{ polyId: string; x: number; y: number } | null>(null);
-  const [note, setNote] = useState<string>('꼭짓점 두 개를 이어 대각선을 직접 그어 보세요!');
+  const [note, setNote] = useState<string>(defaultNote);
   const svgRefs = useRef<Record<string, SVGSVGElement | null>>({});
 
   // Reset drawings when the polygon set changes
-  const sig = polygons.map((p) => `${p.id}:${p.sides}`).join('|');
+  const sig = polygons.map((p) => `${p.id}:${p.sides}`).join('|') + `|${singleVertexMode ? 1 : 0}|${defaultNote}`;
   useEffect(() => {
     setEdgesMap({});
+    setAnchorMap({});
     setSelected(null);
     setDragPt(null);
-    setNote('꼭짓점 두 개를 이어 대각선을 직접 그어 보세요!');
-  }, [sig]);
+    setNote(defaultNote);
+  }, [sig, defaultNote]);
 
   const tryConnect = (poly: ScratchPolygonSpec, fromIdx: number, toIdx: number) => {
     if (fromIdx === toIdx) return;
@@ -59,6 +70,17 @@ export const InteractiveDiagonalPad: React.FC<InteractiveDiagonalPadProps> = ({ 
       sound.playError();
       setNote('이웃한 꼭짓점은 변이에요! 건너뛴 꼭짓점을 이어 보세요.');
       return;
+    }
+    if (singleVertexMode) {
+      const existingAnchor = anchorMap[poly.id];
+      if (existingAnchor !== undefined && fromIdx !== existingAnchor && toIdx !== existingAnchor) {
+        sound.playError();
+        setNote('한 꼭짓점에서만 대각선을 이어야 해요! 처음 선택한 꼭짓점에서 그어 보세요.');
+        return;
+      }
+      if (existingAnchor === undefined) {
+        setAnchorMap((prev) => ({ ...prev, [poly.id]: fromIdx }));
+      }
     }
     const key = edgeKey(fromIdx, toIdx);
     const cur = edgesMap[poly.id] ?? [];
@@ -70,10 +92,12 @@ export const InteractiveDiagonalPad: React.FC<InteractiveDiagonalPadProps> = ({ 
     sound.playSnap();
     const next = [...cur, key];
     setEdgesMap((prev) => ({ ...prev, [poly.id]: next }));
-    const maxDiag = Math.max(0, (poly.sides * (poly.sides - 3)) / 2);
+    const maxDiag = singleVertexMode
+      ? Math.max(0, poly.sides - 3)
+      : Math.max(0, (poly.sides * (poly.sides - 3)) / 2);
     if (next.length >= maxDiag && maxDiag > 0) {
       sound.playLaser();
-      setNote(`✨ ${poly.label} 대각선 ${maxDiag}개 모두 완성!`);
+      setNote(`✨ ${poly.label} 대각선 ${maxDiag}개 완성!`);
     } else {
       setNote(`${poly.label} 대각선 ${next.length}개 그음!`);
     }
@@ -89,18 +113,17 @@ export const InteractiveDiagonalPad: React.FC<InteractiveDiagonalPadProps> = ({ 
           const cx = vb / 2;
           const cy = vb / 2;
           const rad = polygons.length > 1 ? 42 : 68;
-          const verts = getPolyVertices(poly.sides, cx, cy, rad);
+          const verts = poly.cardVertices
+            ? poly.cardVertices.map(([x, y]) => ({ x: cx + (x - 20) * rad / 16, y: cy + (y - 20) * rad / 16 }))
+            : getPolyVertices(poly.sides, cx, cy, rad);
           const edges = edgesMap[poly.id] ?? [];
           const stroke = poly.stroke ?? '#38bdf8';
 
           const toSvgPt = (e: React.PointerEvent<SVGSVGElement>) => {
             const el = svgRefs.current[poly.id];
             if (!el) return null;
-            const rect = el.getBoundingClientRect();
-            return {
-              x: ((e.clientX - rect.left) / rect.width) * vb,
-              y: ((e.clientY - rect.top) / rect.height) * vb,
-            };
+            const matrix = el.getScreenCTM();
+            return matrix ? new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse()) : null;
           };
 
           return (
@@ -227,6 +250,7 @@ export const InteractiveDiagonalPad: React.FC<InteractiveDiagonalPadProps> = ({ 
           onClick={() => {
             sound.playClick();
             setEdgesMap({});
+            setAnchorMap({});
             setSelected(null);
             setDragPt(null);
             setNote('선분을 지웠어요. 다시 그어 보세요!');

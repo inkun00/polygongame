@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   fetchTop10,
   HALL_OF_FAME_MODES,
@@ -31,6 +31,13 @@ export const HallOfFameModal: React.FC<Props> = ({
   const [entries, setEntries] = useState<HallOfFameEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -39,7 +46,7 @@ export const HallOfFameModal: React.FC<Props> = ({
     fetchTop10(selectedMode).then((res) => {
       if (!active) return;
       setEntries(res.entries);
-      setErrorMsg(res.error ?? null);
+      setErrorMsg(res.source === 'local' ? '이 기기에 저장된 기록만 표시합니다.' : null);
       setLoading(false);
     });
     return () => {
@@ -50,7 +57,7 @@ export const HallOfFameModal: React.FC<Props> = ({
   const activeMeta = HALL_OF_FAME_MODES.find((m) => m.id === selectedMode) ?? HALL_OF_FAME_MODES[0];
 
   return (
-    <div className="hof-backdrop" role="dialog" aria-modal="true" aria-label="명예의 전당">
+    <dialog ref={dialogRef} className="hof-backdrop" aria-label="명예의 전당" onCancel={onClose}>
       <div className="hof-modal">
         <div className="hof-header">
           <div className="hof-title-wrap">
@@ -143,6 +150,6 @@ export const HallOfFameModal: React.FC<Props> = ({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

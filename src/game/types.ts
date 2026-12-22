@@ -19,6 +19,7 @@ export interface ShapeItem {
     | 'pentagon'
     | 'hexagon'
     | 'triangle'
+    | 'regular-tri'
     | 'd-shape'
     | 'oval'
     | 'trapezoid'

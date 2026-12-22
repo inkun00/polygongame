@@ -1,3 +1,4 @@
+import { useGamePaused } from '../game/useGamePaused';
 import React, { useEffect, useRef, useState } from 'react';
 import { sound } from '../game/audio';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
@@ -13,6 +14,7 @@ interface SealStage {
   prompt: string;
   hint: string;
   answer: string[];
+  unordered?: boolean;
   suffix?: string;
 }
 
@@ -85,7 +87,7 @@ const SEAL_STAGES: SealStage[] = [
   {
     id: 'f-b10',
     badge: '봉인 4/10',
-    prompt: '정팔각형 한 변 9cm → 둘레의 합은?',
+    prompt: '정팔각형 한 변 9cm → 둘레는?',
     hint: '9 × 8의 두 자리 숫자를 차례로 누르세요!',
     answer: ['7', '2'],
     suffix: 'cm',
@@ -122,9 +124,10 @@ const SEAL_STAGES: SealStage[] = [
   {
     id: 'f-b16',
     badge: '봉인 9/10',
-    prompt: '왼쪽 그림에서 대각선 잘못 그은 2개는?',
-    hint: '꼭짓점과 꼭짓점을 잇지 않은 두 선을 찾으세요!',
+    prompt: '그림에서 대각선이 아닌 선분 2개는?',
+    hint: '이웃한 두 꼭짓점을 이은 변(ㄱ)과 변의 중간을 이은 선(ㄴ)을 순서 상관없이 고르세요!',
     answer: ['ㄱ', 'ㄴ'],
+    unordered: true,
   },
   {
     id: 'f-s19',
@@ -146,15 +149,15 @@ const SEAL_STAGES: SealStage[] = [
     id: 'f-g1-12',
     badge: '기본1 · 12번',
     prompt: '육각형 한 꼭짓점에서 그을 수 있는 대각선은?',
-    hint: '왼쪽 육각형의 한 꼭짓점에서 이웃하지 않은 꼭짓점으로 그어 보세요! (6 - 3)',
+    hint: '육각형의 한 꼭짓점에서 이웃하지 않은 꼭짓점으로 그어 보세요! (6 - 3)',
     answer: ['3'],
     suffix: '개',
   },
   {
     id: 'f-g1-15',
     badge: '기본1 · 15번',
-    prompt: '두 대각선 길이 같고 서로 수직인 사각형은?',
-    hint: '길이가 같고 90°로 수직으로 만나는 네 글자 사각형이에요!',
+    prompt: '두 대각선의 길이가 같고 서로 수직인 평행사변형은?',
+    hint: '네 변의 길이가 같고 네 각이 모두 직각인 사각형이에요!',
     answer: ['정', '사', '각', '형'],
   },
   {
@@ -169,7 +172,7 @@ const SEAL_STAGES: SealStage[] = [
     id: 'f-g2-16',
     badge: '기본2 · 16번',
     prompt: '육각형 대각선 수 − 사각형 대각선 수는?',
-    hint: '왼쪽 두 도형에 대각선을 그어 차이를 구해 보세요! (9 - 2)',
+    hint: '두 도형에 대각선을 그어 차이를 구해 보세요! (9 - 2)',
     answer: ['7'],
     suffix: '개',
   },
@@ -193,7 +196,7 @@ const SEAL_STAGES: SealStage[] = [
     id: 'f-g3-20',
     badge: '기본3 · 20번',
     prompt: '한 변 2cm 정삼각형→6cm 정삼각형 몇 개?',
-    hint: '왼쪽 그림의 작은 정삼각형 칸을 세어 보세요! (1 + 3 + 5)',
+    hint: '그림의 작은 정삼각형 칸을 세어 보세요! (1 + 3 + 5)',
     answer: ['9'],
     suffix: '개',
   },
@@ -267,11 +270,13 @@ interface PolygonQuizModeProps {
 }
 
 export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _onComplete, onDefeat, onMistake }) => {
+  const rankingOpen = useGamePaused();
   const [stages, setStages] = useState<SealStage[]>(() => shuffleStages(SEAL_STAGES));
   const [gameStage, setGameStage] = useState(1);
   const [stageIdx, setStageIdx] = useState(0);
   const [grid, setGrid] = useState<(LetterBlock | null)[][]>(() => generateLetterGrid(stages[0]));
   const [pickedIds, setPickedIds] = useState<string[]>([]);
+  const [numInput, setNumInput] = useState('');
   const [score, setScore] = useState(0);
   const [mistakes, setMistakes] = useState(0);
   const [lavaCount, setLavaCount] = useState(42);
@@ -304,8 +309,9 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
   const comboTimerRef = useRef<number | null>(null);
 
   const stage = stages[stageIdx];
+  const isNumericStage = stage.answer.every((ch) => /^\d$/.test(ch));
   const badgeLabel = stageIdx === stages.length - 1 ? `최종 ${stageIdx + 1}/${stages.length}` : `봉인 ${stageIdx + 1}/${stages.length}`;
-  const speedMult = 1 + (gameStage - 1) * 0.2;
+  const speedMult = 1 + (gameStage - 1) * 0.16;
 
   const seedInitialLava = (count = 10) => {
     const arr: LavaGlob[] = [];
@@ -343,7 +349,8 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
 
   useEffect(() => {
     stageIdxRef.current = stageIdx;
-  }, [stageIdx]);
+    setNumInput('');
+  }, [stageIdx, gameStage]);
 
   useEffect(() => {
     scoreRef.current = score;
@@ -410,6 +417,10 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
     const frame = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.035);
       last = now;
+      if (rankingOpen.current) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
 
       // 1. Gravity collapse physics for all letter blocks
       const gGrid = gridRef.current;
@@ -433,7 +444,7 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
 
       // 2. Continuously rain smooth glowing molten lava droplets onto the liquid pool surface!
       const stageLvl = gameStageRef.current;
-      const curSpeedMult = 1 + (stageLvl - 1) * 0.14;
+      const curSpeedMult = 1 + (stageLvl - 1) * 0.16;
       const spawnInterval = Math.max(0.16, 0.34 - (stageLvl - 1) * 0.035);
       if (!doneRef.current) {
         // Slowly and steadily raise the lava pool from the bottom up (balanced across Stages 1..5!)
@@ -576,16 +587,255 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
     };
   }, []);
 
+  const triggerMistakePenalty = (badBlockId: string | null) => {
+    streakRef.current = 0;
+    setComboPopup(null);
+    sound.playError();
+    setMistakes((m) => m + 1);
+    if (badBlockId) {
+      setWrongId(badBlockId);
+      if (wrongTimerRef.current) window.clearTimeout(wrongTimerRef.current);
+      wrongTimerRef.current = window.setTimeout(() => setWrongId(null), 400);
+    }
+    // Penalty: spawn 3 extra molten lava globs from the sky!
+    for (let i = 0; i < 3 && lavaRef.current.length < 140; i++) {
+      lavaRef.current.push({
+        x: 60 + Math.random() * (BOARD_W - 120),
+        y: -10,
+        vx: (Math.random() - 0.5) * 40,
+        vy: 140,
+        r: 11 + Math.random() * 4,
+        escaped: false,
+      });
+    }
+    onMistake(stage.hint);
+  };
+
+  const completeSealWithIds = (nextPicked: string[]) => {
+    streakRef.current += 1;
+    const bonus = computeComboBonus(streakRef.current);
+    if (streakRef.current >= 2) {
+      sound.playCombo(streakRef.current);
+      setComboPopup(buildComboPopup(streakRef.current, ++comboIdRef.current));
+      if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
+      comboTimerRef.current = window.setTimeout(() => setComboPopup(null), 1100);
+    } else {
+      sound.playRescue(3);
+    }
+    setScore((s) => s + 100 + bonus);
+    setBlastFlash(true);
+    setTimeout(() => setBlastFlash(false), 320);
+
+    const working = gridRef.current.map((row) => row.map((c) => (c ? { ...c } : null)));
+    const clearedCols = new Set<number>();
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const cell = working[r][c];
+        if (cell && nextPicked.includes(cell.id)) {
+          spawnSparks(GRID_LEFT + c * CELL_STEP + TILE_SIZE / 2, GRID_TOP + cell.y + TILE_SIZE / 2, '#fde047', 18);
+          working[r][c] = null;
+          clearedCols.add(c);
+        }
+      }
+    }
+    // Also blast 1 extra block in each cleared column so a dramatic lava trench opens immediately!
+    clearedCols.forEach((c) => {
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (working[r][c]) {
+          const cell = working[r][c]!;
+          spawnSparks(GRID_LEFT + c * CELL_STEP + TILE_SIZE / 2, GRID_TOP + cell.y + TILE_SIZE / 2, '#fb923c', 12);
+          working[r][c] = null;
+          break;
+        }
+      }
+    });
+
+    const collapsed = collapseCols(working);
+    gridRef.current = collapsed;
+    setGrid(collapsed);
+    setPickedIds([]);
+    setNumInput('');
+
+    // Trigger realistic gravity-falling molten lava jet down every cleared column + lower the upper pool!
+    clearedCols.forEach((c) => {
+      let newFloor = TOTAL_H + 14;
+      for (let r = 0; r < ROWS; r++) {
+        const t = collapsed[r]?.[c];
+        if (t) {
+          newFloor = GRID_TOP + t.row * CELL_STEP;
+          break;
+        }
+      }
+      colFlowRef.current?.triggerColumn(c, GRID_TOP, newFloor);
+      if (poolRef.current) {
+        poolRef.current.splash((GRID_LEFT + c * CELL_STEP + TILE_SIZE / 2) / BOARD_W, 175);
+      }
+    });
+    if (poolRef.current) {
+      poolRef.current.shiftLevel(+36, 52, STAGE_H - 12);
+    }
+
+    if (stageIdxRef.current + 1 >= stagesRef.current.length) {
+      // Endless stages: advance stage with faster lava & reshuffled deck!
+      sound.playVictory();
+      const finalScore = scoreRef.current + 100 + bonus + 200 + gameStageRef.current * 40;
+      setScore(finalScore);
+      nextTimerRef.current = window.setTimeout(() => {
+        nextTimerRef.current = null;
+        const nextStageNum = gameStageRef.current + 1;
+        const nextMult = 1 + (nextStageNum - 1) * 0.16;
+        const nextDeck = shuffleStages(SEAL_STAGES);
+        stagesRef.current = nextDeck;
+        gameStageRef.current = nextStageNum;
+        stageIdxRef.current = 0;
+        contactTimerRef.current = 0;
+        setLavaDanger(false);
+        setStages(nextDeck);
+        setGameStage(nextStageNum);
+        setStageIdx(0);
+        setPickedIds([]);
+        setNumInput('');
+
+        const freshGrid = generateLetterGrid(nextDeck[0]);
+        gridRef.current = freshGrid;
+        setGrid(freshGrid);
+        poolRef.current?.reset(STAGE_H - 28);
+        colFlowRef.current?.reset(GRID_TOP);
+        seedInitialLava(42);
+        setStageBanner(`STAGE ${nextStageNum} · 문제 셔플 · 용암 속도 ${nextMult.toFixed(1)}x`);
+        if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = window.setTimeout(() => {
+          bannerTimerRef.current = null;
+          setStageBanner(null);
+        }, 2200);
+      }, 550);
+    } else {
+      nextTimerRef.current = window.setTimeout(() => {
+        nextTimerRef.current = null;
+        const nextIdx = stageIdxRef.current + 1;
+        const nextStage = stagesRef.current[nextIdx];
+        // Keep ALL surviving blocks, open trenches & falling lava intact!
+        // Only ensure the next stage's required answer chars exist on the live board.
+        const live = gridRef.current.map((row) => row.map((c) => (c ? { ...c } : null)));
+        const existingChars: Record<string, number> = {};
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const cell = live[r][c];
+            if (cell) existingChars[cell.char] = (existingChars[cell.char] ?? 0) + 1;
+          }
+        }
+        const missing: string[] = [];
+        const neededCounts: Record<string, number> = {};
+        for (const ch of nextStage.answer) {
+          neededCounts[ch] = (neededCounts[ch] ?? 0) + 1;
+          if ((existingChars[ch] ?? 0) < neededCounts[ch]) {
+            missing.push(ch);
+            existingChars[ch] = (existingChars[ch] ?? 0) + 1;
+          }
+        }
+        // Replace non-needed distractor blocks in-place (preserving empty lava trenches!)
+        const candidates: Array<{ r: number; c: number }> = [];
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const cell = live[r][c];
+            if (cell && !nextStage.answer.includes(cell.char)) {
+              candidates.push({ r, c });
+            }
+          }
+        }
+        for (let i = candidates.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+        }
+        missing.forEach((ch, idx) => {
+          const slot = candidates[idx];
+          if (slot && live[slot.r][slot.c]) {
+            live[slot.r][slot.c] = { ...live[slot.r][slot.c]!, char: ch };
+          } else {
+            // Scan ALL columns so a required answer letter can NEVER be dropped!
+            let placed = false;
+            for (let offset = 0; offset < COLS && !placed; offset++) {
+              const col = (idx + offset) % COLS;
+              for (let r = ROWS - 1; r >= 0; r--) {
+                if (!live[r][col]) {
+                  live[r][col] = {
+                    id: `lb-${++bUid}`,
+                    char: ch,
+                    theme: THEMES[bUid % THEMES.length],
+                    row: r,
+                    col,
+                    y: Math.max(0, (r - 1) * CELL_STEP),
+                    vy: 80,
+                    selected: false,
+                  };
+                  placed = true;
+                  break;
+                }
+              }
+            }
+            // Ultimate safeguard: if all 48 cells are occupied, overwrite a safe top-row cell
+            if (!placed && live[0][idx % COLS]) {
+              live[0][idx % COLS] = { ...live[0][idx % COLS]!, char: ch };
+            }
+          }
+        });
+        gridRef.current = live;
+        setStageIdx(nextIdx);
+        setGrid(live);
+      }, 520);
+    }
+  };
+
+  const handleDirectNumericSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (doneRef.current || nextTimerRef.current || !isNumericStage) return;
+    const cleaned = numInput.replace(/\D/g, '');
+    if (!cleaned) return;
+    if (cleaned === stage.answer.join('')) {
+      if (showGuide) setShowGuide(false);
+      // Match required digit blocks on the board so lava drains identically!
+      const flat = gridRef.current.flat().filter((b): b is LetterBlock => Boolean(b));
+      const matchedIds: string[] = [];
+      for (const ch of stage.answer) {
+        const found = flat.find((b) => b.char === ch && !matchedIds.includes(b.id));
+        if (found) matchedIds.push(found.id);
+      }
+      completeSealWithIds(matchedIds);
+    } else {
+      setNumInput('');
+      triggerMistakePenalty(null);
+    }
+  };
+
   const handleBlockClick = (block: LetterBlock) => {
     if (doneRef.current || nextTimerRef.current) return;
     if (pickedIds.includes(block.id)) {
       sound.playClick();
-      setPickedIds((prev) => prev.filter((id) => id !== block.id));
+      // Ordered answers must always be a valid prefix, even after undo.
+      setPickedIds((prev) => stage.unordered
+        ? prev.filter((id) => id !== block.id)
+        : prev.slice(0, prev.indexOf(block.id)));
       return;
     }
 
-    const expectedChar = stage.answer[pickedIds.length];
-    if (block.char === expectedChar) {
+    let isMatch = false;
+    if (stage.unordered) {
+      const flat = gridRef.current.flat().filter((b): b is LetterBlock => Boolean(b));
+      const remaining = [...stage.answer];
+      for (const pid of pickedIds) {
+        const pb = flat.find((b) => b.id === pid);
+        if (pb) {
+          const rmIdx = remaining.indexOf(pb.char);
+          if (rmIdx !== -1) remaining.splice(rmIdx, 1);
+        }
+      }
+      isMatch = remaining.includes(block.char);
+    } else {
+      const expectedChar = stage.answer[pickedIds.length];
+      isMatch = block.char === expectedChar;
+    }
+
+    if (isMatch) {
       if (showGuide) setShowGuide(false);
       sound.playSnap();
       const nextPicked = [...pickedIds, block.id];
@@ -593,204 +843,40 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
 
       // Completed the full answer! Shatter ALL picked blocks (plus adjacent decoy) so lava pours down!
       if (nextPicked.length === stage.answer.length) {
-        streakRef.current += 1;
-        const bonus = computeComboBonus(streakRef.current);
-        if (streakRef.current >= 2) {
-          sound.playCombo(streakRef.current);
-          setComboPopup(buildComboPopup(streakRef.current, ++comboIdRef.current));
-          if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
-          comboTimerRef.current = window.setTimeout(() => setComboPopup(null), 1100);
-        } else {
-          sound.playRescue(3);
-        }
-        setScore((s) => s + 100 + bonus);
-        setBlastFlash(true);
-        setTimeout(() => setBlastFlash(false), 320);
-
-        const working = gridRef.current.map((row) => row.map((c) => (c ? { ...c } : null)));
-        const clearedCols = new Set<number>();
-        for (let r = 0; r < ROWS; r++) {
-          for (let c = 0; c < COLS; c++) {
-            const cell = working[r][c];
-            if (cell && nextPicked.includes(cell.id)) {
-              spawnSparks(GRID_LEFT + c * CELL_STEP + TILE_SIZE / 2, GRID_TOP + cell.y + TILE_SIZE / 2, '#fde047', 18);
-              working[r][c] = null;
-              clearedCols.add(c);
-            }
-          }
-        }
-        // Also blast 1 extra block in each cleared column so a dramatic lava trench opens immediately!
-        clearedCols.forEach((c) => {
-          for (let r = ROWS - 1; r >= 0; r--) {
-            if (working[r][c]) {
-              const cell = working[r][c]!;
-              spawnSparks(GRID_LEFT + c * CELL_STEP + TILE_SIZE / 2, GRID_TOP + cell.y + TILE_SIZE / 2, '#fb923c', 12);
-              working[r][c] = null;
-              break;
-            }
-          }
-        });
-
-        const collapsed = collapseCols(working);
-        gridRef.current = collapsed;
-        setGrid(collapsed);
-        setPickedIds([]);
-
-        // Trigger realistic gravity-falling molten lava jet down every cleared column + lower the upper pool!
-        clearedCols.forEach((c) => {
-          let newFloor = TOTAL_H + 14;
-          for (let r = 0; r < ROWS; r++) {
-            const t = collapsed[r]?.[c];
-            if (t) {
-              newFloor = GRID_TOP + t.row * CELL_STEP;
-              break;
-            }
-          }
-          colFlowRef.current?.triggerColumn(c, GRID_TOP, newFloor);
-          if (poolRef.current) {
-            poolRef.current.splash((GRID_LEFT + c * CELL_STEP + TILE_SIZE / 2) / BOARD_W, 175);
-          }
-        });
-        if (poolRef.current) {
-          poolRef.current.shiftLevel(+36, 52, STAGE_H - 12);
-        }
-
-        if (stageIdxRef.current + 1 >= stagesRef.current.length) {
-          // Endless stages: advance stage with faster lava & reshuffled deck!
-          sound.playVictory();
-          const finalScore = scoreRef.current + 100 + bonus + 200 + gameStageRef.current * 40;
-          setScore(finalScore);
-          nextTimerRef.current = window.setTimeout(() => {
-            nextTimerRef.current = null;
-            const nextStageNum = gameStageRef.current + 1;
-            const nextMult = 1 + (nextStageNum - 1) * 0.16;
-            const nextDeck = shuffleStages(SEAL_STAGES);
-            stagesRef.current = nextDeck;
-            gameStageRef.current = nextStageNum;
-            stageIdxRef.current = 0;
-            contactTimerRef.current = 0;
-            setLavaDanger(false);
-            setStages(nextDeck);
-            setGameStage(nextStageNum);
-            setStageIdx(0);
-            setPickedIds([]);
-
-            const freshGrid = generateLetterGrid(nextDeck[0]);
-            gridRef.current = freshGrid;
-            setGrid(freshGrid);
-            seedInitialLava(42);
-            setStageBanner(`STAGE ${nextStageNum} · 문제 셔플 · 용암 속도 ${nextMult.toFixed(1)}x`);
-            if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-            bannerTimerRef.current = window.setTimeout(() => {
-              bannerTimerRef.current = null;
-              setStageBanner(null);
-            }, 2200);
-          }, 550);
-        } else {
-          nextTimerRef.current = window.setTimeout(() => {
-            nextTimerRef.current = null;
-            const nextIdx = stageIdxRef.current + 1;
-            const nextStage = stagesRef.current[nextIdx];
-            // Keep ALL surviving blocks, open trenches & falling lava intact!
-            // Only ensure the next stage's required answer chars exist on the live board.
-            const live = gridRef.current.map((row) => row.map((c) => (c ? { ...c } : null)));
-            const existingChars: Record<string, number> = {};
-            for (let r = 0; r < ROWS; r++) {
-              for (let c = 0; c < COLS; c++) {
-                const cell = live[r][c];
-                if (cell) existingChars[cell.char] = (existingChars[cell.char] ?? 0) + 1;
-              }
-            }
-            const missing: string[] = [];
-            const neededCounts: Record<string, number> = {};
-            for (const ch of nextStage.answer) {
-              neededCounts[ch] = (neededCounts[ch] ?? 0) + 1;
-              if ((existingChars[ch] ?? 0) < neededCounts[ch]) {
-                missing.push(ch);
-                existingChars[ch] = (existingChars[ch] ?? 0) + 1;
-              }
-            }
-            // Replace non-needed distractor blocks in-place (preserving empty lava trenches!)
-            const candidates: Array<{ r: number; c: number }> = [];
-            for (let r = 0; r < ROWS; r++) {
-              for (let c = 0; c < COLS; c++) {
-                const cell = live[r][c];
-                if (cell && !nextStage.answer.includes(cell.char)) {
-                  candidates.push({ r, c });
-                }
-              }
-            }
-            for (let i = candidates.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-            }
-            missing.forEach((ch, idx) => {
-              const slot = candidates[idx];
-              if (slot && live[slot.r][slot.c]) {
-                live[slot.r][slot.c] = { ...live[slot.r][slot.c]!, char: ch };
-              } else {
-                // Scan ALL columns so a required answer letter can NEVER be dropped!
-                let placed = false;
-                for (let offset = 0; offset < COLS && !placed; offset++) {
-                  const col = (idx + offset) % COLS;
-                  for (let r = ROWS - 1; r >= 0; r--) {
-                    if (!live[r][col]) {
-                      live[r][col] = {
-                        id: `lb-${++bUid}`,
-                        char: ch,
-                        theme: THEMES[bUid % THEMES.length],
-                        row: r,
-                        col,
-                        y: Math.max(0, (r - 1) * CELL_STEP),
-                        vy: 80,
-                        selected: false,
-                      };
-                      placed = true;
-                      break;
-                    }
-                  }
-                }
-                // Ultimate safeguard: if all 48 cells are occupied, overwrite a safe top-row cell
-                if (!placed && live[0][idx % COLS]) {
-                  live[0][idx % COLS] = { ...live[0][idx % COLS]!, char: ch };
-                }
-              }
-            });
-            gridRef.current = live;
-            setStageIdx(nextIdx);
-            setGrid(live);
-          }, 520);
-        }
+        completeSealWithIds(nextPicked);
       }
     } else {
-      streakRef.current = 0;
-      setComboPopup(null);
-      sound.playError();
-      setMistakes((m) => m + 1);
-      setWrongId(block.id);
-      // Penalty: spawn 3 extra molten lava globs from the sky!
-      for (let i = 0; i < 3 && lavaRef.current.length < 140; i++) {
-        lavaRef.current.push({
-          x: 60 + Math.random() * (BOARD_W - 120),
-          y: -10,
-          vx: (Math.random() - 0.5) * 40,
-          vy: 140,
-          r: 11 + Math.random() * 4,
-          escaped: false,
-        });
-      }
-      onMistake(stage.hint);
-      if (wrongTimerRef.current) window.clearTimeout(wrongTimerRef.current);
-      wrongTimerRef.current = window.setTimeout(() => setWrongId(null), 400);
+      triggerMistakePenalty(block.id);
     }
   };
+
+  // Allow typing digits directly on keyboard (without drawing diagonals!) on numeric seals
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (rankingOpen.current) return;
+      if (doneRef.current || nextTimerRef.current) return;
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (!/^[0-9]$/.test(ev.key)) return;
+      if (!isNumericStage) return;
+      const flat = gridRef.current.flat().filter((b): b is LetterBlock => Boolean(b));
+      const match = flat.find((b) => b.char === ev.key && !pickedIds.includes(b.id));
+      if (match) {
+        handleBlockClick(match);
+      } else {
+        triggerMistakePenalty(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   return (
     <div className="fire-game-root">
       {/* Top HUD */}
       <div className="mine-mission-bar">
         <span className="mine-mission-badge">STAGE {gameStage} · {badgeLabel}</span>
-        <span className="mine-mission-title">{stage.prompt}</span>
+        <span className="mine-mission-title" title={stage.prompt}>봉인 문제 풀기</span>
         <span className="mine-mission-count">⭐ {score}</span>
       </div>
 
@@ -829,6 +915,22 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
               );
             })}
             {stage.suffix && <span className="tile-suffix">{stage.suffix}</span>}
+            {isNumericStage && (
+              <form className="fire-num-form" onSubmit={handleDirectNumericSubmit}>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className="fire-num-input"
+                  value={numInput}
+                  onChange={(e) => setNumInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="숫자 입력"
+                  aria-label="정답 숫자 직접 입력"
+                />
+                <button type="submit" className="fire-num-btn">
+                  확인
+                </button>
+              </form>
+            )}
           </div>
         </div>
 

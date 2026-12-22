@@ -82,6 +82,14 @@ vec2 fluidNormal(vec2 uv, float t) {
 
 void main() {
   vec2 uv = v_uv;
+  if (abs(u_theme - 4.0) < 0.25) {
+    // Organic living-slime gelatinous contour wobble
+    vec2 wobble = vec2(
+      sin(uv.y * 34.0 + u_time * 4.2) + cos(uv.x * 22.0 - u_time * 3.1),
+      cos(uv.x * 28.0 + u_time * 3.7) * 0.7
+    ) * 0.0026;
+    uv = clamp(uv + wobble, 0.001, 0.999);
+  }
   vec4 col = texture2D(u_tex, uv);
 
   if (col.a < 0.004) {

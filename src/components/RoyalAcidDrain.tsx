@@ -1,3 +1,4 @@
+import { useGamePaused } from '../game/useGamePaused';
 import React, { useEffect, useRef, useState } from 'react';
 import { sound } from '../game/audio';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
@@ -13,6 +14,8 @@ import { ShapeSvg } from './ShapeSvg';
 interface AcidMission {
   id: string;
   badge: string;
+  shapeName: string;
+  shortTitle: string;
   prompt: string;
   wrongHint: string;
   filter: (s: ShapeItem) => boolean;
@@ -35,6 +38,8 @@ interface SlimeDrop {
   vx: number;
   vy: number;
   r: number;
+  baseR: number;
+  phase: number;
   escaped: boolean;
 }
 
@@ -63,36 +68,46 @@ const POOL: Array<{ shape: Omit<ShapeItem, 'id' | 'label'>; theme: AcidTile['the
 const ACID_MISSIONS: AcidMission[] = [
   {
     id: 'ac-nonpoly',
-    badge: 'STAGE 1 / 5',
-    prompt: '비다각형을 부숴 초록 슬라임 배수로를 여세요!',
-    wrongHint: '곡선이 섞인 비다각형만 부수세요!',
+    badge: 'STAGE 1',
+    shapeName: '다각형이 아닌 도형',
+    shortTitle: '다각형 아닌 도형',
+    prompt: '다각형이 아닌 도형을 부숴 초록 슬라임 배수로를 여세요!',
+    wrongHint: '곡선이 섞인 다각형이 아닌 도형만 부수세요!',
     filter: (s) => !s.isPolygon,
   },
   {
     id: 'ac-tri-quad',
-    badge: 'STAGE 2 / 5',
+    badge: 'STAGE 2',
+    shapeName: '삼각형 · 사각형',
+    shortTitle: '삼각형·사각형 부수기',
     prompt: '삼각형·사각형을 깨 슬라임을 아래 파이프로 빼세요!',
     wrongHint: '변이 3개 또는 4개인 다각형만 부수세요!',
     filter: (s) => s.sides === 3 || s.sides === 4,
   },
   {
     id: 'ac-regular',
-    badge: 'STAGE 3 / 5',
+    badge: 'STAGE 3',
+    shapeName: '정다각형',
+    shortTitle: '정다각형 부수기',
     prompt: '정다각형만 깨 슬라임 배수구를 넓히세요!',
     wrongHint: '모든 변과 각이 같은 정다각형만 부수세요!',
     filter: (s) => s.isRegular,
   },
   {
     id: 'ac-pent-hex',
-    badge: 'STAGE 4 / 5',
+    badge: 'STAGE 4',
+    shapeName: '오각형 · 육각형',
+    shortTitle: '오각형·육각형 부수기',
     prompt: '오각형·육각형을 부숴 빠르게 슬라임을 빼내세요!',
     wrongHint: '변이 5개 또는 6개인 다각형만 부수세요!',
     filter: (s) => s.sides === 5 || s.sides === 6,
   },
   {
     id: 'ac-final-poly',
-    badge: 'STAGE 5 / 5',
-    prompt: '최종! 선분으로만 둘러싼 다각형을 모두 깨세요!',
+    badge: 'STAGE 5',
+    shapeName: '다각형',
+    shortTitle: '다각형 모두 부수기',
+    prompt: '선분으로만 둘러싼 다각형을 모두 깨세요!',
     wrongHint: '곡선이 없는 다각형만 찾아 부수세요!',
     filter: (s) => s.isPolygon,
   },
@@ -163,6 +178,7 @@ interface RoyalAcidDrainProps {
 }
 
 export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onComplete, onDefeat, onMistake }) => {
+  const rankingOpen = useGamePaused();
   const [mIdx, setMIdx] = useState(0);
   const [grid, setGrid] = useState<(AcidTile | null)[][]>(() => makeGrid(ACID_MISSIONS[0]));
   const [wrongId, setWrongId] = useState<string | null>(null);
@@ -178,11 +194,12 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
   const drainedRef = useRef(0);
   const doneRef = useRef(false);
   const contactTimerRef = useRef(0);
+  const stageElapsedRef = useRef(0);
   const dangerRef = useRef(false);
   const [acidDanger, setAcidDanger] = useState(false);
-  const [missionPopupOpen, setMissionPopupOpen] = useState(false);
+  const [missionPopupOpen, setMissionPopupOpen] = useState(true);
   const [comboPopup, setComboPopup] = useState<ComboPopupState | null>(null);
-  const pausedRef = useRef(false);
+  const pausedRef = useRef(true);
   const mIdxRef = useRef(0);
   const streakRef = useRef(0);
   const comboIdRef = useRef(0);
@@ -211,12 +228,15 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
   useEffect(() => {
     const arr: SlimeDrop[] = [];
     for (let i = 0; i < 28; i++) {
+      const br = 8 + Math.random() * 4;
       arr.push({
         x: 24 + Math.random() * (BOARD_W - 185),
         y: 202 + Math.random() * 18,
         vx: (Math.random() - 0.5) * 20,
         vy: 0,
-        r: 8 + Math.random() * 4,
+        r: br,
+        baseR: br,
+        phase: Math.random() * Math.PI * 2,
         escaped: false,
       });
     }
@@ -232,7 +252,6 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
 
     let rafId = 0;
     let last = performance.now();
-    const startTime = last;
     let pourTick = 0;
     let uiTick = 0;
     const fluid = new MetaballFluidRenderer(BOARD_W, TOTAL_H);
@@ -249,7 +268,7 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
     const frame = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.035);
       last = now;
-      if (pausedRef.current) {
+      if (pausedRef.current || rankingOpen.current) {
         rafId = requestAnimationFrame(frame);
         return;
       }
@@ -274,20 +293,24 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
         }
       }
 
-      // 2. Fair, steadily escalating neon-green acid pour (faster on higher stages 1..5!)
+      // 2. Fair, steadily escalating neon-green acid pour (faster on higher stages!)
       if (!doneRef.current) {
+        stageElapsedRef.current += dt;
         pourTick += dt;
-        const elapsedSec = Math.min(35, (now - startTime) * 0.001);
-        const stageFactor = 1 + mIdxRef.current * 0.16;
-        const pourInterval = Math.max(0.22, (0.72 - elapsedSec * 0.012) / stageFactor);
+        const elapsedSec = Math.min(35, stageElapsedRef.current);
+        const stageFactor = 1 + mIdxRef.current * 0.14;
+        const pourInterval = Math.max(0.24, (0.76 - elapsedSec * 0.011) / stageFactor);
         if (pourTick >= pourInterval && dropsRef.current.length < 165) {
           pourTick = 0;
+          const br = 8 + Math.random() * 4;
           dropsRef.current.push({
             x: 68 + (Math.random() - 0.5) * 14,
             y: 70,
             vx: 20 + Math.random() * 34,
             vy: 140 + Math.random() * 35,
-            r: 8 + Math.random() * 4,
+            r: br,
+            baseR: br,
+            phase: Math.random() * Math.PI * 2,
             escaped: false,
           });
         }
@@ -315,8 +338,16 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
         resolveGridColumns(d, GRID_LEFT, CELL_STEP, COLS, GRID_TOP, getColFloorY, 0.15, 0.92, updateVel);
       };
 
+      const tSec = now * 0.001;
       for (const d of drops) {
         if (d.escaped) continue;
+        // Organic living-slime squirm & breathing wiggle while resting or oozing
+        d.vx += Math.sin(tSec * 3.9 + d.phase) * 32 * dt;
+        if (Math.abs(d.vy) < 22) {
+          d.vy -= Math.max(0, Math.sin(tSec * 5.1 + d.phase * 1.7)) * 24 * dt;
+        }
+        d.r = d.baseR * (1 + 0.12 * Math.sin(tSec * 4.6 + d.phase));
+
         d.vy += 580 * dt;
         d.x += d.vx * dt;
         d.y += d.vy * dt;
@@ -352,11 +383,17 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
       }
       ctx.rect(0, GRID_TOP + ROWS * CELL_STEP, BOARD_W, TOTAL_H);
       ctx.clip();
-      fluid.render(ctx, dropsRef.current, 'slime', now * 0.001, BOARD_W, TOTAL_H);
+      const squirmDrops = dropsRef.current.map((d) => ({
+        x: d.x + Math.sin(tSec * 5.2 + d.phase) * 1.7,
+        y: d.y + Math.cos(tSec * 4.3 + d.phase * 1.3) * 1.2,
+        r: d.baseR * (1 + 0.14 * Math.sin(tSec * 4.8 + d.phase)),
+      }));
+      fluid.render(ctx, squirmDrops, 'slime', tSec, BOARD_W, TOTAL_H);
       ctx.restore();
 
       // 4. Real defeat condition when rising slime actually reaches the King on top of the grey stool!
-      if (!doneRef.current && (now - startTime) > 1500) {
+      // Include a 2.2s stage-start grace period after closing the stage mission popup so new stages never insta-kill!
+      if (!doneRef.current && stageElapsedRef.current > 2.2) {
         let touchingKing = false;
         let nearKing = false;
         for (let i = 0; i < dropsRef.current.length; i++) {
@@ -408,7 +445,7 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
   }, []);
 
   const handleTileClick = (tile: AcidTile) => {
-    if (doneRef.current || nextTimerRef.current) return;
+    if (pausedRef.current || doneRef.current || nextTimerRef.current) return;
     if (tile.isTarget) {
       if (showGuide) setShowGuide(false);
       streakRef.current += 1;
@@ -468,10 +505,26 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
               live = makeGrid(nextMission);
             }
           }
-          if (dropsRef.current.length > 55) {
-            dropsRef.current = dropsRef.current.slice(0, 55);
+          // Drain excess slime cleanly into a safe shallow left-basin pool on every new stage so Stage 2+ never insta-kills!
+          const freshPool: SlimeDrop[] = [];
+          for (let i = 0; i < 24; i++) {
+            const br = 8 + Math.random() * 4;
+            freshPool.push({
+              x: 24 + Math.random() * (BOARD_W - 195),
+              y: 204 + Math.random() * 16,
+              vx: (Math.random() - 0.5) * 18,
+              vy: 0,
+              r: br,
+              baseR: br,
+              phase: Math.random() * Math.PI * 2,
+              escaped: false,
+            });
           }
+          dropsRef.current = freshPool;
           contactTimerRef.current = 0;
+          stageElapsedRef.current = 0;
+          dangerRef.current = false;
+          setAcidDanger(false);
           gridRef.current = live;
           setMIdx(nextIdx);
           setGrid(live);
@@ -497,7 +550,7 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
     <div className="acid-root">
       <div className="mine-mission-bar">
         <span className="mine-mission-badge">STAGE {mIdx + 1}</span>
-        <span className="mine-mission-title">{mission.prompt}</span>
+        <span className="mine-mission-title" title={mission.prompt}>{mission.shortTitle}</span>
         <span className="mine-mission-count">남음 {remaining}</span>
       </div>
 
@@ -540,6 +593,7 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
                   else tileElsRef.current.delete(tile.id);
                 }}
                 type="button"
+                disabled={missionPopupOpen}
                 onClick={() => handleTileClick(tile)}
                 style={{
                   left: `${GRID_LEFT + tile.col * CELL_STEP}px`,
@@ -564,8 +618,8 @@ export const RoyalAcidDrain: React.FC<RoyalAcidDrainProps> = ({ onComplete: _onC
 
         {missionPopupOpen && (
           <MissionChangePopup
-            badge={mission.badge}
-            shapeName={mission.prompt.split(' ')[0].replace(/(을|를|이|가)$/, '')}
+            badge={`STAGE ${mIdx + 1}`}
+            shapeName={mission.shapeName}
             prompt={mission.prompt}
             onConfirm={() => {
               sound.playClick();

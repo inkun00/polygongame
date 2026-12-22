@@ -1,5 +1,4 @@
 import React from 'react';
-import { createPortal } from 'react-dom';
 import { InteractiveDiagonalPad } from './InteractiveDiagonalPad';
 
 interface SealDiagramPopupProps {
@@ -99,10 +98,11 @@ export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, bad
       </svg>
     );
   } else if (stageId === 'f-b15') {
-    title = '직접 대각선 그어 더하기!';
+    title = '대각선 그어 더하기';
     body = (
       <InteractiveDiagonalPad
         showSum
+        defaultNote="대각선을 그어 보거나, 바로 숫자만 입력해도 정답!"
         polygons={[
           { id: 'f-b15-quad', label: '사각형', sides: 4, stroke: '#60a5fa' },
           { id: 'f-b15-pent', label: '오각형', sides: 5, stroke: '#a78bfa' },
@@ -110,14 +110,15 @@ export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, bad
       />
     );
   } else if (stageId === 'f-s11') {
-    title = '대각선 직접 그어보기';
+    title = '대각선 그어보기';
     body = (
       <InteractiveDiagonalPad
+        defaultNote="꼭짓점 두 개를 이어 선을 그어 보고, 용어를 블록에서 고르세요!"
         polygons={[{ id: 'f-s11-pent', label: '오각형', sides: 5, stroke: '#38bdf8' }]}
       />
     );
   } else if (stageId === 'f-b16') {
-    title = '대각선을 찾으세요';
+    title = '대각선이 아닌 선 찾기';
     // Pentagon vertices (0: top, 1: upper-right, 2: lower-right, 3: lower-left, 4: upper-left)
     const p = regularPolyPoints(105, 96, 68, 5, -90);
     // Midpoints for invalid line ㄴ
@@ -140,21 +141,21 @@ export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, bad
         <line x1={midLeft[0]} y1={midLeft[1]} x2={midRight[0]} y2={midRight[1]} stroke="#fde047" strokeWidth="4" strokeLinecap="round" />
         <circle cx={midLeft[0]} cy={midLeft[1]} r="3.5" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.2" />
         <circle cx={midRight[0]} cy={midRight[1]} r="3.5" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.2" />
-        <g transform={`translate(105, ${midLeft[1] + 1})`}>
+        <g transform={`translate(${midRight[0] - 24}, ${midRight[1] - 13})`}>
           <circle r="11" fill="#0f172a" stroke="#fde047" strokeWidth="2" />
           <text y="4.5" fill="#fef08a" fontSize="13" fontWeight="900" textAnchor="middle">ㄴ</text>
         </g>
 
         {/* ㄷ: Valid diagonal p[0]-p[3] */}
         <line x1={p[0][0]} y1={p[0][1]} x2={p[3][0]} y2={p[3][1]} stroke="#fde047" strokeWidth="3.5" strokeLinecap="round" />
-        <g transform={`translate(${(p[0][0] + p[3][0]) / 2 - 6}, ${(p[0][1] + p[3][1]) / 2 - 8})`}>
+        <g transform={`translate(${(p[0][0] + p[3][0]) / 2 - 8}, ${(p[0][1] + p[3][1]) / 2 - 10})`}>
           <circle r="11" fill="#0f172a" stroke="#fde047" strokeWidth="2" />
           <text y="4.5" fill="#fef08a" fontSize="13" fontWeight="900" textAnchor="middle">ㄷ</text>
         </g>
 
         {/* ㄹ: Valid diagonal p[4]-p[2] */}
         <line x1={p[4][0]} y1={p[4][1]} x2={p[2][0]} y2={p[2][1]} stroke="#fde047" strokeWidth="3.5" strokeLinecap="round" />
-        <g transform={`translate(${(p[4][0] + p[2][0]) / 2 + 22}, ${(p[4][1] + p[2][1]) / 2 - 8})`}>
+        <g transform={`translate(${(p[4][0] + p[2][0]) / 2 + 24}, ${(p[4][1] + p[2][1]) / 2 + 22})`}>
           <circle r="11" fill="#0f172a" stroke="#fde047" strokeWidth="2" />
           <text y="4.5" fill="#fef08a" fontSize="13" fontWeight="900" textAnchor="middle">ㄹ</text>
         </g>
@@ -181,6 +182,8 @@ export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, bad
     title = '한 꼭짓점 대각선';
     body = (
       <InteractiveDiagonalPad
+        singleVertexMode
+        defaultNote="한 꼭짓점에서 대각선을 그어 보거나, 바로 숫자만 입력해도 정답!"
         polygons={[{ id: 'f-g1-12-hex', label: '육각형 (한 꼭짓점)', sides: 6, stroke: '#38bdf8' }]}
       />
     );
@@ -188,6 +191,7 @@ export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, bad
     title = '육각형 − 사각형 대각선';
     body = (
       <InteractiveDiagonalPad
+        defaultNote="대각선을 그어 차이를 구하거나, 바로 숫자만 입력해도 정답!"
         polygons={[
           { id: 'f-g2-16-hex', label: '육각형', sides: 6, stroke: '#c084fc' },
           { id: 'f-g2-16-quad', label: '사각형', sides: 4, stroke: '#60a5fa' },
@@ -271,7 +275,7 @@ export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, bad
     );
   }
 
-  return createPortal(
+  return (
     <aside className="fire-diagram-popup" role="dialog" aria-label={`${badge} ${title}`}>
       <div className="fire-diagram-header">
         <span className="fire-diagram-badge">{badge}</span>
@@ -280,7 +284,6 @@ export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, bad
       <div className="fire-left-prompt">{prompt}</div>
       {body && <div className="fire-diagram-body">{body}</div>}
       {caption && <div className="fire-diagram-caption">{caption}</div>}
-    </aside>,
-    document.body
+    </aside>
   );
 };

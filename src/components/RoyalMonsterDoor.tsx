@@ -1,3 +1,4 @@
+import { useGamePaused } from '../game/useGamePaused';
 import React, { useEffect, useRef, useState } from 'react';
 import { sound } from '../game/audio';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
@@ -12,6 +13,8 @@ import { ShapeSvg } from './ShapeSvg';
 interface MonsterMission {
   id: string;
   badge: string;
+  shapeName: string;
+  shortTitle: string;
   prompt: string;
   wrongHint: string;
   filter: (s: ShapeItem) => boolean;
@@ -41,6 +44,7 @@ const COLS = 7;
 const ROWS = 5;
 const BOARD_W = 472;
 const STAGE_H = 240;
+const MAX_CLAW_OFFSET = 92;
 const TILE_GAP = 4;
 const TILE_SIZE = Math.floor((BOARD_W - 18 - (COLS - 1) * TILE_GAP) / COLS);
 const CELL_STEP = TILE_SIZE + TILE_GAP;
@@ -55,43 +59,53 @@ const POOL: Array<{ shape: Omit<ShapeItem, 'id' | 'label'>; theme: DoorTile['the
   { shape: { svgType: 'irregular-hex', isPolygon: true, isRegular: false, sides: 6, color: '#22c55e' }, theme: 'green' },
   { shape: { svgType: 'rect', isPolygon: true, isRegular: false, sides: 4, color: '#eab308' }, theme: 'gold' },
   { shape: { svgType: 'regular-oct', isPolygon: true, isRegular: true, sides: 8, color: '#ef4444' }, theme: 'red' },
-  { shape: { svgType: 'triangle', isPolygon: true, isRegular: true, sides: 3, color: '#22c55e' }, theme: 'green' },
+  { shape: { svgType: 'regular-tri', isPolygon: true, isRegular: true, sides: 3, color: '#22c55e' }, theme: 'green' },
 ];
 
 const DOOR_MISSIONS: MonsterMission[] = [
-  // STAGE 1~5: Simple side/edge count only!
+  // STAGE 1~5: Simple side count only! (Grade 4-2 uses '변', never '모서리')
   {
     id: 'md-tri',
     badge: 'STAGE 1',
-    prompt: '모서리(변)가 3개인 삼각형을 모두 부수세요!',
+    shapeName: '삼각형 (변 3개)',
+    shortTitle: '변 3개 · 삼각형',
+    prompt: '변이 3개인 삼각형을 모두 부수세요!',
     wrongHint: '변이 3개인 삼각형만 찾아 부수세요!',
     filter: (s) => s.sides === 3,
   },
   {
     id: 'md-quad',
     badge: 'STAGE 2',
-    prompt: '모서리(변)가 4개인 사각형을 모두 부수세요!',
+    shapeName: '사각형 (변 4개)',
+    shortTitle: '변 4개 · 사각형',
+    prompt: '변이 4개인 사각형을 모두 부수세요!',
     wrongHint: '변이 4개인 사각형만 찾아 부수세요!',
     filter: (s) => s.sides === 4,
   },
   {
     id: 'md-pent',
     badge: 'STAGE 3',
-    prompt: '모서리(변)가 5개인 오각형을 모두 부수세요!',
+    shapeName: '오각형 (변 5개)',
+    shortTitle: '변 5개 · 오각형',
+    prompt: '변이 5개인 오각형을 모두 부수세요!',
     wrongHint: '변이 5개인 오각형만 찾아 부수세요!',
     filter: (s) => s.sides === 5,
   },
   {
     id: 'md-hex',
     badge: 'STAGE 4',
-    prompt: '모서리(변)가 6개인 육각형을 모두 부수세요!',
+    shapeName: '육각형 (변 6개)',
+    shortTitle: '변 6개 · 육각형',
+    prompt: '변이 6개인 육각형을 모두 부수세요!',
     wrongHint: '변이 6개인 육각형만 찾아 부수세요!',
     filter: (s) => s.sides === 6,
   },
   {
     id: 'md-oct',
     badge: 'STAGE 5',
-    prompt: '모서리(변)가 8개인 팔각형을 모두 부수세요!',
+    shapeName: '팔각형 (변 8개)',
+    shortTitle: '변 8개 · 팔각형',
+    prompt: '변이 8개인 팔각형을 모두 부수세요!',
     wrongHint: '변이 8개인 팔각형만 찾아 부수세요!',
     filter: (s) => s.sides === 8,
   },
@@ -100,6 +114,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-reg',
     badge: 'STAGE 6',
+    shapeName: '정다각형',
+    shortTitle: '정다각형 부수기',
     prompt: '변과 각이 모두 같은 정다각형만 골라 부수세요!',
     wrongHint: '모든 변의 길이와 각의 크기가 같은 정다각형만 부수세요!',
     filter: (s) => s.isRegular,
@@ -107,6 +123,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-irreg',
     badge: 'STAGE 7',
+    shapeName: '정다각형이 아닌 도형',
+    shortTitle: '정다각형 아닌 도형',
     prompt: '정다각형이 아닌 다각형만 골라 부수세요!',
     wrongHint: '변이나 각의 크기가 서로 다른 다각형만 부수세요!',
     filter: (s) => s.isPolygon && !s.isRegular,
@@ -114,6 +132,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-diag0',
     badge: 'STAGE 8',
+    shapeName: '대각선 0개 도형',
+    shortTitle: '대각선 0개 도형',
     prompt: '대각선을 하나도 그을 수 없는(0개) 도형을 부수세요!',
     wrongHint: '대각선이 0개인 도형은 삼각형이에요!',
     filter: (s) => s.sides === 3,
@@ -121,6 +141,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-diag2',
     badge: 'STAGE 9',
+    shapeName: '대각선 2개 도형',
+    shortTitle: '대각선 2개 도형',
     prompt: '대각선이 모두 2개인 도형을 부수세요!',
     wrongHint: '대각선이 2개인 도형은 사각형이에요!',
     filter: (s) => s.sides === 4,
@@ -128,6 +150,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-diag5',
     badge: 'STAGE 10',
+    shapeName: '대각선 5개 도형',
+    shortTitle: '대각선 5개 도형',
     prompt: '대각선이 모두 5개인 도형을 부수세요!',
     wrongHint: '대각선이 5개인 도형은 오각형이에요!',
     filter: (s) => s.sides === 5,
@@ -137,13 +161,17 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-angle90',
     badge: 'STAGE 11',
-    prompt: '한 각이 90°(직각)인 도형을 모두 부수세요!',
+    shapeName: '네 각 모두 90° 도형',
+    shortTitle: '네 각 모두 90° 도형',
+    prompt: '네 각이 모두 직각(90°)인 도형을 모두 부수세요!',
     wrongHint: '네 각이 모두 직각(90°)인 직사각형을 찾으세요!',
     filter: (s) => s.svgType === 'rect',
   },
   {
     id: 'md-diag9',
     badge: 'STAGE 12',
+    shapeName: '대각선 9개 도형',
+    shortTitle: '대각선 9개 도형',
     prompt: '대각선이 모두 9개인 도형을 부수세요!',
     wrongHint: '대각선이 9개인 도형은 육각형이에요!',
     filter: (s) => s.sides === 6,
@@ -151,13 +179,17 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-angle60',
     badge: 'STAGE 13',
+    shapeName: '한 각 60° 정다각형',
+    shortTitle: '한 각 60° 정다각형',
     prompt: '한 각이 60°인 정다각형을 부수세요!',
     wrongHint: '세 각이 모두 60°인 정삼각형을 찾으세요!',
-    filter: (s) => s.svgType === 'triangle',
+    filter: (s) => s.svgType === 'regular-tri',
   },
   {
     id: 'md-angle108',
     badge: 'STAGE 14',
+    shapeName: '한 각 108° 정다각형',
+    shortTitle: '한 각 108° 정다각형',
     prompt: '한 각의 크기가 108°인 정다각형을 부수세요!',
     wrongHint: '한 각이 108°(540°÷5)인 정오각형을 찾으세요!',
     filter: (s) => s.svgType === 'regular-pent',
@@ -165,6 +197,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-vdiag3',
     badge: 'STAGE 15',
+    shapeName: '한 꼭짓점 대각선 3개',
+    shortTitle: '한 꼭짓점 대각선 3개',
     prompt: '한 꼭짓점에서 대각선을 3개 그을 수 있는 도형은?',
     wrongHint: '한 꼭짓점 대각선이 3개인 도형은 육각형(6-3=3)이에요!',
     filter: (s) => s.sides === 6,
@@ -174,6 +208,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-angle120',
     badge: 'STAGE 16',
+    shapeName: '한 각 120° 정다각형',
+    shortTitle: '한 각 120° 정다각형',
     prompt: '한 각의 크기가 120°인 정다각형을 부수세요!',
     wrongHint: '한 각이 120°(720°÷6)인 정육각형을 찾으세요!',
     filter: (s) => s.svgType === 'regular-hex',
@@ -181,6 +217,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-angle135',
     badge: 'STAGE 17',
+    shapeName: '한 각 135° 정다각형',
+    shortTitle: '한 각 135° 정다각형',
     prompt: '한 각의 크기가 135°인 정다각형을 부수세요!',
     wrongHint: '한 각이 135°(1080°÷8)인 정팔각형을 찾으세요!',
     filter: (s) => s.svgType === 'regular-oct',
@@ -188,6 +226,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-diag20',
     badge: 'STAGE 18',
+    shapeName: '대각선 20개 도형',
+    shortTitle: '대각선 20개 도형',
     prompt: '대각선이 모두 20개인 도형을 부수세요!',
     wrongHint: '대각선이 20개인 도형은 팔각형이에요!',
     filter: (s) => s.sides === 8,
@@ -195,6 +235,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-sum180',
     badge: 'STAGE 19',
+    shapeName: '각의 합 180° 다각형',
+    shortTitle: '각의 합 180° 다각형',
     prompt: '모든 각의 합이 180°인 다각형을 부수세요!',
     wrongHint: '세 각의 합이 180°인 다각형은 삼각형이에요!',
     filter: (s) => s.sides === 3,
@@ -202,6 +244,8 @@ const DOOR_MISSIONS: MonsterMission[] = [
   {
     id: 'md-sum360',
     badge: 'STAGE 20',
+    shapeName: '각의 합 360° 다각형',
+    shortTitle: '각의 합 360° 다각형',
     prompt: '모든 각의 합이 360°인 다각형을 부수세요!',
     wrongHint: '네 각의 합이 360°인 다각형은 사각형이에요!',
     filter: (s) => s.sides === 4,
@@ -288,6 +332,7 @@ interface RoyalMonsterDoorProps {
 }
 
 export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: _onComplete, onDefeat, onMistake }) => {
+  const rankingOpen = useGamePaused();
   const [mIdx, setMIdx] = useState(0);
   const [grid, setGrid] = useState<(DoorTile | null)[][]>(() => makeGrid(DOOR_MISSIONS[0]));
   const [wrongId, setWrongId] = useState<string | null>(null);
@@ -381,7 +426,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
     const frame = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.035);
       last = now;
-      if (pausedRef.current) {
+      if (pausedRef.current || rankingOpen.current) {
         rafId = requestAnimationFrame(frame);
         return;
       }
@@ -409,7 +454,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
       // Monster hand ONLY advances leftward — never retreats! Speed escalates with every endless stage!
       if (!doneRef.current) {
         const stageMult = 1 + mIdxRef.current * 0.16;
-        clawRef.current = Math.min(92, clawRef.current + 0.85 * stageMult * dt);
+        clawRef.current = Math.min(MAX_CLAW_OFFSET, clawRef.current + 0.85 * stageMult * dt);
         doorXRef.current = Math.min(248, doorXRef.current + 2.4 * stageMult * dt);
         uiAccum += dt;
         if (uiAccum >= 0.06) {
@@ -430,9 +475,9 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
           const hRect = handEl.getBoundingClientRect();
           const kRect = kingEl.getBoundingClientRect();
           // Account for transparent sprite padding (~16px left of claw tip, ~32px right of king's cape)
-          const clawTipX = hRect.left + 16;
-          const kingBackX = kRect.right - 32;
-          const gap = clawTipX - kingBackX;
+          // The board scales on small screens. Compare offsets in board coordinates.
+          const scale = kRect.width / kingEl.offsetWidth || 1;
+          const gap = (hRect.left - kRect.right) / scale + 16 + 32;
           const isNear = gap <= 26;
           if (isNear !== dangerRef.current) {
             dangerRef.current = isNear;
@@ -554,7 +599,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
   }, []);
 
   const handleTileClick = (tile: DoorTile) => {
-    if (doneRef.current || nextTimerRef.current) return;
+    if (pausedRef.current || doneRef.current || nextTimerRef.current) return;
     if (tile.isTarget) {
       if (showGuide) setShowGuide(false);
       streakRef.current += 1;
@@ -627,6 +672,8 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
           doorXRef.current = Math.max(84, doorXRef.current - 34);
           setDoorX(doorXRef.current);
           grabTimerRef.current = 0;
+          dangerRef.current = false;
+          setWallDanger(false);
           gridRef.current = live;
           setMIdx(nextIdx);
           setGrid(live);
@@ -642,7 +689,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
       // On wrong tile, rocks surge right & monster hand lunges closer!
       doorXRef.current = Math.min(248, doorXRef.current + 12);
       setDoorX(doorXRef.current);
-      clawRef.current = Math.min(82, clawRef.current + 8);
+      clawRef.current = Math.min(MAX_CLAW_OFFSET, clawRef.current + 8);
       setClawOffset(clawRef.current);
       setWrongId(tile.id);
       onMistake(mission.wrongHint);
@@ -652,13 +699,17 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
   };
 
   const remaining = grid.flat().filter((t): t is DoorTile => Boolean(t && t.isTarget)).length;
+  const switchQuota = getDoorSwitchQuota(mIdx);
+  const displayRemaining = Number.isFinite(switchQuota)
+    ? Math.min(remaining, Math.max(0, switchQuota - clearedInMissionRef.current))
+    : remaining;
 
   return (
     <div className="door-root">
       <div className="mine-mission-bar">
         <span className="mine-mission-badge">STAGE {mIdx + 1}</span>
-        <span className="mine-mission-title">{mission.prompt}</span>
-        <span className="mine-mission-count">남음 {remaining}</span>
+        <span className="mine-mission-title" title={mission.prompt}>{mission.shortTitle}</span>
+        <span className="mine-mission-count">남음 {displayRemaining}</span>
       </div>
 
       <div className="door-stage" style={{ height: `${TOTAL_H}px` }}>
@@ -711,6 +762,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
                   else tileElsRef.current.delete(tile.id);
                 }}
                 type="button"
+                disabled={missionPopupOpen}
                 onClick={() => handleTileClick(tile)}
                 style={{
                   left: `${GRID_LEFT + tile.col * CELL_STEP}px`,
@@ -733,9 +785,11 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
 
         {missionPopupOpen && (
           <MissionChangePopup
-            badge={mission.badge}
-            shapeName={mission.prompt.split(' ')[0].replace(/(을|를|이|가)$/, '')}
-            prompt={mission.prompt}
+            badge={`STAGE ${mIdx + 1}`}
+            shapeName={mission.shapeName}
+            prompt={Number.isFinite(switchQuota)
+              ? `${mission.shapeName} 타일을 ${displayRemaining}개 골라 부수세요!`
+              : mission.prompt}
             onConfirm={() => {
               sound.playClick();
               pausedRef.current = false;
@@ -746,7 +800,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
       </div>
 
       <div className="mine-footer-bar">
-        <div className="mine-stat-pill">👹 괴물 위험도 {Math.round((clawOffset / 82) * 100)}%</div>
+        <div className="mine-stat-pill">👹 괴물 위험도 {Math.round((clawOffset / MAX_CLAW_OFFSET) * 100)}%</div>
         <div className="mine-stat-pill" style={{ color: '#fde047', borderColor: '#facc15' }}>
           🚪 문지기 방어 중
         </div>

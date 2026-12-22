@@ -111,6 +111,15 @@ export class BattleP2PSession {
   private bc: BroadcastChannel | null = null;
   private transport: 'none' | 'webrtc' | 'broadcast' = 'none';
   private destroyed = false;
+  private guestId = Math.random().toString(36).slice(2);
+  private joinTimer?: number;
+  private onPageHide = () => this.destroy();
+
+  private disconnected(): void {
+    if (this.destroyed) return;
+    this.destroy();
+    this.onStateCb('closed', '상대방과의 연결이 끊겨 대결이 종료됐어요. 새 방에서 다시 시작하세요.');
+  }
 
   private onMessageCb: (msg: BattleP2PMessage) => void;
   private onStateCb: (state: P2PConnectionState, detail?: string) => void;
@@ -129,27 +138,39 @@ export class BattleP2PSession {
 
   start(): void {
     if (this.destroyed) return;
+    window.addEventListener('pagehide', this.onPageHide);
 
     // 1. Always set up BroadcastChannel for instant same-browser 2-tab play
     if (typeof BroadcastChannel !== 'undefined') {
       try {
         this.bc = new BroadcastChannel(`${PEER_PREFIX}${this.roomCode}`);
         this.bc.onmessage = (ev) => {
-          if (this.destroyed) return;
-          const payload = ev.data as { sender?: 'host' | 'guest'; msg?: BattleP2PMessage } | null;
-          if (!payload || payload.sender === this.role || !payload.msg) return;
-
-          if (this.transport === 'none') {
-            this.transport = 'broadcast';
-            if (this.role === 'host' && payload.msg.type === 'hello') {
-              this.send({ type: 'hello', role: 'host' });
-              this.onStateCb('connected', '로컬 P2P 연결됨 (호스트 서버 활성)');
-            } else if (this.role === 'guest' && payload.msg.type === 'hello') {
-              this.onStateCb('connected', '로컬 P2P 호스트 접속 완료');
+          if (this.destroyed || this.transport === 'webrtc') return;
+          const payload = ev.data as { sender: 'host' | 'guest'; guestId: string; msg: BattleP2PMessage | { type: 'leave' } | { type: 'busy' } } | null;
+          if (!payload?.msg || !payload.guestId || payload.sender === this.role) return;
+          if (this.role === 'host' && payload.msg.type === 'hello') {
+            if (this.transport !== 'none' || this.conn) {
+              this.bc?.postMessage({ sender: 'host', guestId: payload.guestId, msg: { type: 'busy' } });
+              return;
             }
+            this.guestId = payload.guestId;
+            this.transport = 'broadcast';
+            this.send({ type: 'hello', role: 'host' });
+            this.onStateCb('connected', '로컬 P2P 연결됨');
+            return;
           }
-          if (this.transport === 'broadcast') {
-            this.onMessageCb(payload.msg);
+          if (payload.guestId !== this.guestId) return;
+          const msg = payload.msg;
+          if (msg.type === 'busy') {
+            this.destroy();
+            this.onStateCb('error', '이미 대결 중인 방이에요. 다른 코드를 입력하세요.');
+          } else if (msg.type === 'leave') {
+            this.disconnected();
+          } else if (msg.type === 'hello' && this.role === 'guest') {
+            this.transport = 'broadcast';
+            this.onStateCb('connected', '로컬 P2P 호스트 접속 완료');
+          } else if (this.transport === 'broadcast') {
+            this.onMessageCb(msg);
           }
         };
       } catch {
@@ -168,11 +189,10 @@ export class BattleP2PSession {
           this.onStateCb('hosting', `입장코드 ${this.roomCode} 개설 완료 · 게스트 대기 중`);
         });
         this.peer.on('connection', (dc) => {
-          if (this.destroyed) {
+          if (this.destroyed || this.transport !== 'none' || this.conn) {
             dc.close();
             return;
           }
-          if (this.transport === 'broadcast') return;
           this.conn = dc;
           dc.on('open', () => {
             if (this.destroyed) return;
@@ -187,9 +207,8 @@ export class BattleP2PSession {
             }
           });
           dc.on('close', () => {
-            if (!this.destroyed && this.transport === 'webrtc') {
-              this.onStateCb('closed', '상대방과의 연결이 종료되었습니다.');
-            }
+            this.conn = null;
+            if (this.transport === 'webrtc') this.disconnected();
           });
         });
         this.peer.on('error', (err) => {
@@ -203,9 +222,14 @@ export class BattleP2PSession {
       }
     } else {
       this.onStateCb('connecting', `코드 ${this.roomCode} 호스트 찾는 중...`);
+      this.joinTimer = window.setTimeout(() => {
+        if (this.destroyed || this.transport !== 'none') return;
+        this.destroy();
+        this.onStateCb('error', '연결 시간이 초과됐어요. 코드를 확인하고 다시 시도하세요.');
+      }, 12000);
       // Ping local BroadcastChannel immediately for instant same-browser pairing
       if (this.bc) {
-        this.bc.postMessage({ sender: 'guest', msg: { type: 'hello', role: 'guest' } satisfies BattleP2PMessage });
+        this.send({ type: 'hello', role: 'guest' });
       }
       // Also connect over WebRTC via PeerJS
       try {
@@ -221,15 +245,13 @@ export class BattleP2PSession {
             this.onStateCb('connected', 'WebRTC P2P 호스트 접속 완료');
           });
           dc.on('data', (raw) => {
-            if (this.destroyed) return;
+            if (this.destroyed || this.transport !== 'webrtc') return;
             if (raw && typeof raw === 'object' && 'type' in (raw as object)) {
               this.onMessageCb(raw as BattleP2PMessage);
             }
           });
           dc.on('close', () => {
-            if (!this.destroyed && this.transport === 'webrtc') {
-              this.onStateCb('closed', '호스트와의 연결이 끊어졌습니다.');
-            }
+            if (this.transport === 'webrtc') this.disconnected();
           });
           dc.on('error', () => {
             if (!this.destroyed && this.transport === 'none') {
@@ -253,15 +275,19 @@ export class BattleP2PSession {
     if (this.destroyed) return;
     if (this.transport === 'webrtc' && this.conn?.open) {
       this.conn.send(msg);
-    } else if (this.transport === 'broadcast' && this.bc) {
-      this.bc.postMessage({ sender: this.role, msg });
-    } else if (this.bc && msg.type === 'hello') {
-      this.bc.postMessage({ sender: this.role, msg });
+    } else if (this.bc && (this.transport === 'broadcast' || msg.type === 'hello')) {
+      this.bc.postMessage({ sender: this.role, guestId: this.guestId, msg });
     }
   }
 
   destroy(): void {
+    if (this.destroyed) return;
     this.destroyed = true;
+    window.removeEventListener('pagehide', this.onPageHide);
+    window.clearTimeout(this.joinTimer);
+    if (this.transport === 'broadcast') {
+      this.bc?.postMessage({ sender: this.role, guestId: this.guestId, msg: { type: 'leave' } });
+    }
     try {
       this.conn?.close();
     } catch {

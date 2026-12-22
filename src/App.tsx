@@ -10,6 +10,7 @@ import { RoyalIceBridge } from './components/RoyalIceBridge';
 import { RoyalMonsterDoor } from './components/RoyalMonsterDoor';
 import { RoyalPatternBlocks } from './components/RoyalPatternBlocks';
 import { sound } from './game/audio';
+import { GamePauseContext } from './game/useGamePaused';
 import {
   checkTop10Qualification,
   submitHallOfFameEntry,
@@ -41,11 +42,7 @@ export default function App() {
 
   const particlesRef = useRef<ParticleCanvasHandle | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const phaseRef = useRef<GamePhase>(phase);
-
-  useEffect(() => {
-    phaseRef.current = phase;
-  }, [phase]);
+  const roundRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -65,6 +62,9 @@ export default function App() {
   }, [phase, activeGame]);
 
   const resetHofPrompt = () => {
+    roundRef.current += 1;
+    setNicknameInput('');
+    setHofSubmitting(false);
     setTop10Eligible(false);
     setTop10Rank(0);
     setHofSavedId(null);
@@ -78,8 +78,9 @@ export default function App() {
     setHofSavedId(null);
     setHofSaveMsg(null);
     if (finalScore <= 0) return;
+    const round = roundRef.current;
     checkTop10Qualification(gameMode, finalScore, finalMistakes).then((res) => {
-      if (res.qualifies) {
+      if (round === roundRef.current && res.qualifies) {
         setTop10Eligible(true);
         setTop10Rank(res.predictedRank);
       }
@@ -87,6 +88,8 @@ export default function App() {
   }, []);
 
   const handleRegisterHallOfFame = async () => {
+    if (hofSubmitting || hofSavedId) return;
+    const round = roundRef.current;
     const clean = nicknameInput.trim();
     if (!clean) {
       sound.playError();
@@ -95,19 +98,23 @@ export default function App() {
     }
     setHofSubmitting(true);
     setHofSaveMsg(null);
-    const res = await submitHallOfFameEntry({
-      mode: activeGame,
-      nickname: clean,
-      score,
-      mistakes,
-      cleared: phase === 'victory',
-    });
-    setHofSubmitting(false);
-    setHofSavedId(res.saved.id);
-    setHofHighlightId(res.saved.id);
-    setTop10Eligible(false);
-    sound.playVictory();
-    setHofSaveMsg(`'${res.saved.nickname}' 기록이 명예의 전당에 등록되었습니다!`);
+    try {
+      const res = await submitHallOfFameEntry({
+        mode: activeGame, nickname: clean, score, mistakes, cleared: phase === 'victory',
+      });
+      if (round !== roundRef.current) return;
+      setHofSavedId(res.saved.id);
+      setHofHighlightId(res.saved.id);
+      setTop10Eligible(false);
+      sound.playVictory();
+      setHofSaveMsg(res.source === 'local'
+        ? '기록을 이 기기에만 저장했어요. 온라인 순위에는 반영되지 않았어요.'
+        : `'${res.saved.nickname}' 기록이 명예의 전당에 등록되었습니다!`);
+    } catch {
+      if (round === roundRef.current) setHofSaveMsg('저장하지 못했어요. 연결과 저장 공간을 확인한 뒤 다시 시도하세요.');
+    } finally {
+      if (round === roundRef.current) setHofSubmitting(false);
+    }
   };
 
   const openHallOfFame = (targetMode?: HallOfFameMode) => {
@@ -163,6 +170,7 @@ export default function App() {
     <div className="app-backdrop">
       <ParticleCanvas ref={particlesRef} />
 
+      <GamePauseContext.Provider value={hofOpen}>
       <div
         className={`game-shell mine-shell ${
           phase === 'playing' && activeGame === 'battle'
@@ -195,8 +203,7 @@ export default function App() {
         {phase === 'title' && (
           <div className="mine-title-screen">
             <div className="mine-title-hero">
-              <img src="/assets/mine-bg.jpg" alt="" className="mine-bg-img" />
-              <img src="/assets/drill-wall.png" alt="" className="title-drill-preview" />
+              <img src="/assets/title-kingdom-peril.jpg" alt="위기에 처한 다각형 왕국" className="mine-bg-img" />
               <img src="/assets/king-panic.png" alt="왕" className="title-king-preview king-sprite-panic" />
             </div>
             <div className="mine-title-body">
@@ -433,20 +440,28 @@ export default function App() {
           <div className="mine-end-screen">
             <div className="mine-title-hero">
               <img src="/assets/mine-bg.jpg" alt="" className="mine-bg-img" />
-              {activeGame === 'quiz' ? (
-                <div className="defeat-lava-glow" aria-hidden="true" />
-              ) : activeGame === 'acid' ? (
-                <div className="defeat-acid-glow" aria-hidden="true" />
-              ) : activeGame === 'ice' ? (
-                <div className="defeat-ice-glow" aria-hidden="true" />
-              ) : activeGame === 'battle' ? (
-                <div className="defeat-battle-glow" aria-hidden="true" />
-              ) : activeGame === 'monster' ? (
-                <img src="/assets/monster-hand.png" alt="" className="door-monster-hand" style={{ right: '18px' }} />
+              {activeGame === 'monster' ? (
+                <div
+                  className="end-monster-grab-sprite"
+                  role="img"
+                  aria-label="괴물 손에 붙잡혀 발버둥 치는 왕"
+                />
               ) : (
-                <img src="/assets/drill-wall.png" alt="" className="title-drill-preview" />
+                <>
+                  {activeGame === 'quiz' ? (
+                    <div className="defeat-lava-glow" aria-hidden="true" />
+                  ) : activeGame === 'acid' ? (
+                    <div className="defeat-acid-glow" aria-hidden="true" />
+                  ) : activeGame === 'ice' ? (
+                    <div className="defeat-ice-glow" aria-hidden="true" />
+                  ) : activeGame === 'battle' ? (
+                    <div className="defeat-battle-glow" aria-hidden="true" />
+                  ) : (
+                    <img src="/assets/siege-ram-pillar.png" alt="" className="end-ram-preview" />
+                  )}
+                  <img src="/assets/king-panic.png" alt="왕 위기" className="end-king-sprite king-sprite-panic" />
+                </>
               )}
-              <img src="/assets/king-panic.png" alt="왕 위기" className="end-king-sprite king-sprite-panic" />
             </div>
             <div className="result-panel">
               <h2>
@@ -457,23 +472,23 @@ export default function App() {
                     : activeGame === 'ice'
                       ? '앗! 얼음물이 왕에게 닿았어요!'
                       : activeGame === 'battle'
-                        ? '앗! 적군이 왕의 진영까지 침입했어요!'
+                        ? '앗! 우리 성벽이 무너졌어요!'
                         : activeGame === 'monster'
                           ? '앗! 괴물 손에 붙잡혔어요!'
-                          : '앗! 드릴 벽이 닿았어요!'}
+                          : '앗! 공성 기둥이 왕에게 닿았어요!'}
               </h2>
               <p className="result-sub">
                 {activeGame === 'quiz'
                   ? '글자 블록을 빨리 깨서 용암이 난간까지 차오르기 전에 빼내세요!'
                   : activeGame === 'acid'
-                    ? '비다각형 타일을 빨리 부숴 하단 배수구로 슬라임을 빼내세요!'
+                    ? '위에 표시된 조건에 맞는 도형을 골라 슬라임이 빠질 길을 만드세요!'
                     : activeGame === 'ice'
                       ? '다각형과 성질 카드를 빨리 짝지어 얼음물을 빼내세요!'
                       : activeGame === 'battle'
-                        ? '다각형 대각선을 빠르게 모두 그어 모서리 수만큼 왕의 군대를 출격시키세요!'
+                        ? '대각선을 그리거나 퀴즈를 풀어 병사를 보내고 상대 성벽을 먼저 무너뜨리세요!'
                         : activeGame === 'monster'
-                          ? '다각형 타일을 빨리 부숴 벽과 왕을 괴물 손으로부터 멀리 밀어내세요!'
-                          : '목표 도형 타일을 빠르게 부수면 드릴 벽을 밀어낼 수 있어요.'}
+                          ? '목표에 맞는 타일을 부숴 왕을 괴물 손에서 멀리 밀어내세요!'
+                          : '조각을 돌려 빈칸에 맞춰 보세요. 테두리 안을 모두 채우면 성벽이 완성돼요!'}
               </p>
               <div className="result-stats">
                 <div>
@@ -536,6 +551,7 @@ export default function App() {
         )}
       </div>
 
+      </GamePauseContext.Provider>
       {hofOpen && (
         <HallOfFameModal
           initialMode={hofMode}

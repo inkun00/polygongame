@@ -1,5 +1,5 @@
+import { useGamePaused } from '../game/useGamePaused';
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { sound } from '../game/audio';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
 import { ColumnLiquidFlow, SmoothLiquidPool } from '../game/fluidRenderer';
@@ -9,10 +9,21 @@ import { GameIcon } from './GameIcon';
 import { InteractiveDiagonalPad } from './InteractiveDiagonalPad';
 import { KingSprite } from './KingSprite';
 
+type QuadShapeKind = 'square' | 'rhombus' | 'rect' | 'para' | 'trap';
+
+const QUAD_VERTICES: Record<QuadShapeKind, [number, number][]> = {
+  square: [[8, 8], [32, 8], [32, 32], [8, 32]],
+  rect: [[4, 11], [36, 11], [36, 29], [4, 29]],
+  rhombus: [[20, 9], [36, 20], [20, 31], [4, 20]],
+  para: [[11, 10], [35, 10], [29, 30], [5, 30]],
+  trap: [[12, 10], [28, 10], [35, 30], [5, 30]],
+};
+
 interface PairDef {
   pairId: string;
   shapeLabel: string;
   sides?: number;
+  quadShape?: QuadShapeKind;
   clue: string;
   hint: string;
 }
@@ -23,6 +34,7 @@ interface IceTile {
   kind: 'shape' | 'clue';
   label: string;
   sides?: number;
+  quadShape?: QuadShapeKind;
   hint: string;
   theme: 'ice' | 'blue' | 'purple' | 'teal';
   row: number;
@@ -64,31 +76,31 @@ const ICE_TIERS: PairDef[][] = [
     { pairId: 'diag', shapeLabel: '대각선', clue: '이웃 않은\n꼭짓점 선', hint: '대각선은 이웃하지 않은 두 꼭짓점을 이은 선분이에요!' },
     { pairId: 'poly', shapeLabel: '다각형', clue: '선분으로만\n둘러싼 도형', hint: '곡선 없이 곧은 선분으로만 둘러싸인 도형이 다각형이에요!' },
   ],
-  // Tier 2: Quadrilateral Diagonals & Regular Polygon Angles (10 pairs)
+  // Tier 2: Mutually-Exclusive Quadrilateral Properties & Regular Polygon Angles (10 pairs)
   [
-    { pairId: 'reg', shapeLabel: '정다각형', clue: '모든 변·각\n모두 같음', hint: '모든 변의 길이와 모든 각의 크기가 같은 도형이에요!' },
-    { pairId: 'sq-diag', shapeLabel: '정사각형', sides: 4, clue: '대각선 같음\n서로 수직', hint: '정사각형은 두 대각선의 길이가 같고 서로 수직으로 만나요!' },
-    { pairId: 'rhomb', shapeLabel: '마름모', sides: 4, clue: '두 대각선\n서로 수직', hint: '마름모는 두 대각선이 서로 수직(90°)으로 만나요!' },
-    { pairId: 'rect-d', shapeLabel: '직사각형', sides: 4, clue: '두 대각선\n길이 같음', hint: '직사각형은 두 대각선의 길이가 서로 같아요!' },
-    { pairId: 'para-d', shapeLabel: '평행사변형', sides: 4, clue: '대각선 서로\n이등분', hint: '평행사변형은 두 대각선이 서로 다른 것을 똑같이 둘로 나눠요!' },
+    { pairId: 'reg', shapeLabel: '정다각형', clue: '변·각이 모두 같은\n도형의 이름', hint: '모든 변의 길이와 모든 각의 크기가 같은 도형을 정다각형이라 해요!' },
+    { pairId: 'sq-diag', shapeLabel: '정사각형', sides: 4, quadShape: 'square', clue: '네 변 같고\n네 각 모두 직각', hint: '정사각형은 네 변의 길이가 같고 네 각이 모두 직각(90°)이에요!' },
+    { pairId: 'rhomb', shapeLabel: '마름모', sides: 4, quadShape: 'rhombus', clue: '두 대각선 수직\n길이는 다름', hint: '마름모는 두 대각선이 수직으로 만나며 길이가 서로 다를 수 있어요!' },
+    { pairId: 'rect-d', shapeLabel: '직사각형', sides: 4, quadShape: 'rect', clue: '두 대각선 같고\n수직은 아님', hint: '직사각형은 두 대각선의 길이가 같지만 정사각형이 아니면 수직이 아니에요!' },
+    { pairId: 'para-d', shapeLabel: '평행사변형', sides: 4, quadShape: 'para', clue: '두 쌍 평행\n직각·수직 아님', hint: '이 그림의 평행사변형은 마주 보는 두 쌍의 변이 평행하고 직각이 없으며, 두 대각선은 수직이 아니에요!' },
     { pairId: 'ang-3', shapeLabel: '정삼각형', sides: 3, clue: '한 각 크기\n60°', hint: '정삼각형은 180° ÷ 3 = 한 각이 60°예요!' },
     { pairId: 'ang-5', shapeLabel: '정오각형', sides: 5, clue: '한 각 크기\n108°', hint: '정오각형은 540° ÷ 5 = 한 각이 108°예요!' },
     { pairId: 'ang-6', shapeLabel: '정육각형', sides: 6, clue: '한 각 크기\n120°', hint: '정육각형은 720° ÷ 6 = 한 각이 120°예요!' },
     { pairId: 'ang-8', shapeLabel: '정팔각형', sides: 8, clue: '한 각 크기\n135°', hint: '정팔각형은 1080° ÷ 8 = 한 각이 135°예요!' },
-    { pairId: 'trap-p', shapeLabel: '사다리꼴', sides: 4, clue: '마주보는\n한 쌍 평행', hint: '사다리꼴은 평행한 변이 한 쌍 있는 사각형이에요!' },
+    { pairId: 'trap-p', shapeLabel: '사다리꼴', sides: 4, quadShape: 'trap', clue: '평행한 변이\n딱 한 쌍', hint: '이 그림의 사다리꼴에서 평행한 두 변은 윗변과 아랫변이에요!' },
   ],
-  // Tier 3: Single-Vertex Diagonals & Interior Angle Sums (10 pairs)
+  // Tier 3: Single-Vertex Diagonals & Polygon Angle Sums (Grade 4-2 textbook wording, 10 pairs)
   [
     { pairId: 'vtx-4', shapeLabel: '사각형\n한 꼭짓점', sides: 4, clue: '대각선\n1개 긋기', hint: '사각형의 한 꼭짓점에서는 대각선을 4 - 3 = 1개 그을 수 있어요!' },
     { pairId: 'vtx-5', shapeLabel: '오각형\n한 꼭짓점', sides: 5, clue: '대각선\n2개 긋기', hint: '오각형의 한 꼭짓점에서는 대각선을 5 - 3 = 2개 그을 수 있어요!' },
     { pairId: 'vtx-6', shapeLabel: '육각형\n한 꼭짓점', sides: 6, clue: '대각선\n3개 긋기', hint: '육각형의 한 꼭짓점에서는 대각선을 6 - 3 = 3개 그을 수 있어요!' },
     { pairId: 'vtx-7', shapeLabel: '칠각형\n한 꼭짓점', sides: 7, clue: '대각선\n4개 긋기', hint: '칠각형의 한 꼭짓점에서는 대각선을 7 - 3 = 4개 그을 수 있어요!' },
     { pairId: 'vtx-8', shapeLabel: '팔각형\n한 꼭짓점', sides: 8, clue: '대각선\n5개 긋기', hint: '팔각형의 한 꼭짓점에서는 대각선을 8 - 3 = 5개 그을 수 있어요!' },
-    { pairId: 'sum-3', shapeLabel: '삼각형\n내각의 합', sides: 3, clue: '세 각의 합\n180°', hint: '삼각형의 세 각을 모두 더하면 180°예요!' },
-    { pairId: 'sum-4', shapeLabel: '사각형\n내각의 합', sides: 4, clue: '네 각의 합\n360°', hint: '사각형은 삼각형 2개로 나뉘어 180° × 2 = 360°예요!' },
-    { pairId: 'sum-5', shapeLabel: '오각형\n내각의 합', sides: 5, clue: '다섯 각 합\n540°', hint: '오각형은 삼각형 3개로 나뉘어 180° × 3 = 540°예요!' },
-    { pairId: 'sum-6', shapeLabel: '육각형\n내각의 합', sides: 6, clue: '여섯 각 합\n720°', hint: '육각형은 삼각형 4개로 나뉘어 180° × 4 = 720°예요!' },
-    { pairId: 'nonpoly', shapeLabel: '비다각형', clue: '곡선·열린\n도형 포함', hint: '원이나 부채꼴처럼 곡선이 있거나 열린 도형은 비다각형이에요!' },
+    { pairId: 'sum-3', shapeLabel: '삼각형\n세 각의 합', sides: 3, clue: '모든 각 합\n180°', hint: '삼각형의 세 각을 모두 더하면 180°예요!' },
+    { pairId: 'sum-4', shapeLabel: '사각형\n네 각의 합', sides: 4, clue: '모든 각 합\n360°', hint: '사각형은 삼각형 2개로 나뉘어 180° × 2 = 360°예요!' },
+    { pairId: 'sum-5', shapeLabel: '오각형\n모든 각 합', sides: 5, clue: '다섯 각 합\n540°', hint: '오각형은 삼각형 3개로 나뉘어 180° × 3 = 540°예요!' },
+    { pairId: 'sum-6', shapeLabel: '육각형\n모든 각 합', sides: 6, clue: '여섯 각 합\n720°', hint: '육각형은 삼각형 4개로 나뉘어 180° × 4 = 720°예요!' },
+    { pairId: 'nonpoly', shapeLabel: '다각형이\n아닌 도형', clue: '곡선·열린\n도형 포함', hint: '원이나 부채꼴처럼 곡선이 있거나 열린 도형은 다각형이 아니에요!' },
   ],
   // Tier 4: Regular Polygon Perimeter, Reverse Side Length & Tiling Splits (10 pairs)
   [
@@ -161,6 +173,7 @@ function buildIceGrid(stageNum: number): (IceTile | null)[][] {
       kind: 'shape',
       label: p.shapeLabel,
       sides: p.sides,
+      quadShape: p.quadShape,
       hint: p.hint,
       theme: shapeTheme,
     });
@@ -226,10 +239,11 @@ interface RoyalIceBridgeProps {
 }
 
 export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onComplete, onDefeat, onMistake }) => {
+  const rankingOpen = useGamePaused();
   const [gameStage, setGameStage] = useState(1);
   const [grid, setGrid] = useState<(IceTile | null)[][]>(() => buildIceGrid(1));
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [inspectPoly, setInspectPoly] = useState<{ label: string; sides: number } | null>(null);
+  const [inspectPoly, setInspectPoly] = useState<{ label: string; sides: number; quadShape?: QuadShapeKind; singleVertex: boolean } | null>(null);
   const [wrongIds, setWrongIds] = useState<string[]>([]);
   const [score, setScore] = useState(0);
   const [mistakes, setMistakes] = useState(0);
@@ -262,7 +276,7 @@ export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onC
   const comboTimerRef = useRef<number | null>(null);
   const drainTimerRef = useRef<number | null>(null);
 
-  const speedMult = 1 + (gameStage - 1) * 0.18;
+  const speedMult = 1 + (gameStage - 1) * 0.16;
 
   useEffect(() => { gridRef.current = grid; }, [grid]);
   useEffect(() => { stageRef.current = gameStage; }, [gameStage]);
@@ -320,8 +334,12 @@ export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onC
     const frame = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.035);
       last = now;
+      if (rankingOpen.current) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
       const timeSec = now * 0.001;
-      const mult = 1 + (stageRef.current - 1) * 0.18;
+      const mult = 1 + (stageRef.current - 1) * 0.16;
 
       // 1. Real gravity collapse physics for all crystal cards!
       const gGrid = gridRef.current;
@@ -473,9 +491,9 @@ export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onC
     if (doneRef.current || wrongIds.length > 0 || nextTimerRef.current) return;
     if (showGuide) setShowGuide(false);
 
-    // Open interactive left-side diagonal drawing scratchpad whenever a polygon card is clicked!
-    if (tile.kind === 'shape' && tile.sides && tile.sides >= 3) {
-      setInspectPoly({ label: tile.label, sides: tile.sides });
+    // Open interactive left-side diagonal drawing scratchpad when clicking a 4+ side polygon card!
+    if (tile.kind === 'shape' && tile.sides && tile.sides >= 4) {
+      setInspectPoly({ label: tile.label, sides: tile.sides, quadShape: tile.quadShape, singleVertex: tile.pairId.startsWith('vtx-') });
     }
 
     if (selectedId === tile.id) {
@@ -606,34 +624,40 @@ export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onC
     <div className="ice-game-root">
       <div className="mine-mission-bar">
         <span className="mine-mission-badge">STAGE {gameStage} · 짝 {pairsLeft}/10</span>
-        <span className="mine-mission-title">도형을 눌러 대각선을 직접 긋고 짝을 맞추세요!</span>
+        <span className="mine-mission-title">도형과 성질 짝 맞추기!</span>
         <span className="mine-mission-count"><GameIcon name="star" size={16} /> {score}</span>
       </div>
 
-      {/* Left-side Interactive Enlarged Polygon Diagonal Scratchpad Popup */}
-      {inspectPoly &&
-        createPortal(
-          <aside className="fire-diagram-popup ice-diag-popup" role="dialog" aria-label={`${inspectPoly.label} 대각선 그어보기`}>
-            <div className="fire-diagram-header">
-              <span className="fire-diagram-badge">직접 그어보기</span>
-              <span className="fire-diagram-title">{inspectPoly.label}</span>
-              <button
-                type="button"
-                className="diag-popup-close"
-                onClick={() => setInspectPoly(null)}
-                aria-label="닫기"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="fire-diagram-body">
-              <InteractiveDiagonalPad
-                polygons={[{ id: `ice-${inspectPoly.label}`, label: inspectPoly.label, sides: inspectPoly.sides, stroke: '#38bdf8' }]}
-              />
-            </div>
-          </aside>,
-          document.body
-        )}
+      {/* Keep the scratchpad anchored to the board on phones. */}
+      {inspectPoly && (
+        <aside className="fire-diagram-popup ice-diag-popup" role="dialog" aria-label={`${inspectPoly.label} 대각선 그어보기`}>
+          <div className="fire-diagram-header">
+            <span className="fire-diagram-badge">직접 그어보기</span>
+            <span className="fire-diagram-title">{inspectPoly.label}</span>
+            <button
+              type="button"
+              className="diag-popup-close"
+              onClick={() => setInspectPoly(null)}
+              aria-label="닫기"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="fire-diagram-body">
+            <InteractiveDiagonalPad
+              defaultNote={inspectPoly.singleVertex ? '한 꼭짓점에서만 대각선을 그어 보세요!' : '꼭짓점을 이어 대각선을 확인하고 알맞은 짝을 찾으세요!'}
+              singleVertexMode={inspectPoly.singleVertex}
+              polygons={[{
+                id: `ice-${inspectPoly.label}`,
+                label: inspectPoly.label,
+                sides: inspectPoly.sides,
+                cardVertices: inspectPoly.quadShape && QUAD_VERTICES[inspectPoly.quadShape],
+                stroke: '#38bdf8',
+              }]}
+            />
+          </div>
+        </aside>
+      )}
 
       <div className="acid-stage unified-liquid-stage" style={{ height: `${TOTAL_H}px` }}>
         <img src="/assets/castle-bg.jpg" alt="" className="unified-stage-bg" draggable={false} />
@@ -706,7 +730,9 @@ export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onC
                   <div className="ice-card-inner">
                     <svg viewBox="0 0 40 40" className="ice-poly-svg ice-poly-svg--sm" aria-hidden="true">
                       <polygon
-                        points={regularPolyPoints(tile.sides)}
+                        points={
+                          tile.quadShape ? QUAD_VERTICES[tile.quadShape].join(' ') : regularPolyPoints(tile.sides)
+                        }
                         fill="rgba(255,255,255,0.22)"
                         stroke="#ffffff"
                         strokeWidth="3"

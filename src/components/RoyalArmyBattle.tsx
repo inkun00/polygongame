@@ -1,3 +1,4 @@
+import { useGamePaused } from '../game/useGamePaused';
 import React, { useEffect, useRef, useState } from 'react';
 import { sound } from '../game/audio';
 import {
@@ -169,6 +170,7 @@ const WALL_TARGET_RIGHT = -1; // Enemy / Guest fortress wall at x = ENEMY_GOAL_X
 const WALL_TARGET_LEFT = -2;  // Ally / Host royal castle wall at x = KING_LINE_X
 const SOLO_ALLY_WALL_HP = 120;
 const PVP_WALL_HP = 160;
+const WALL_COLLAPSE_SECONDS = 1.45;
 const getSoloEnemyWallMaxHp = (stageNum: number) => 120 + (stageNum - 1) * 45;
 
 // Real Age of Empires II / Total War inspired 4-class stats & counter matrix!
@@ -307,14 +309,14 @@ const SHORT_QUIZ_BANK: ShortQuizSpec[] = [
     hint: '모든 변과 각이 같은 도형은 "정다각형"이에요!',
   },
   {
-    prompt: '정오각형의 한 각의 크기는 몇 도(°)인가요?',
+    prompt: '정오각형(각의 합 540°)의 한 각의 크기는 몇 도(°)인가요?',
     answer: ['1', '0', '8'],
     unitSuffix: '°',
     choices: ['1', '0', '8', '2', '6', '9', '5', '4'],
     hint: '정오각형은 540° ÷ 5 = 108°예요!',
   },
   {
-    prompt: '정육각형의 한 각의 크기는 몇 도(°)인가요?',
+    prompt: '정육각형(각의 합 720°)의 한 각의 크기는 몇 도(°)인가요?',
     answer: ['1', '2', '0'],
     unitSuffix: '°',
     choices: ['1', '2', '0', '8', '6', '9', '5', '4'],
@@ -375,10 +377,10 @@ const SHORT_QUIZ_BANK: ShortQuizSpec[] = [
     hint: '칠(7)각형은 꼭짓점이 7개예요!',
   },
   {
-    prompt: '두 대각선이 서로 수직이고 길이가 같은 사각형은?',
+    prompt: '두 대각선이 서로 수직이고 길이가 같은 평행사변형은?',
     answer: ['정', '사', '각', '형'],
     choices: ['정', '사', '각', '형', '직', '마', '름', '모'],
-    hint: '길이가 같고 수직으로 만나는 사각형은 "정사각형"이에요!',
+    hint: '두 대각선의 길이가 같고 서로 수직인 평행사변형은 "정사각형"이에요!',
   },
 ];
 
@@ -460,6 +462,7 @@ const PVP_BREAKTHROUGH_GOAL = 5;
 type BattleMatchMode = 'lobby' | 'solo' | 'pvp_host' | 'pvp_guest';
 
 export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, onDefeat, onMistake }) => {
+  const rankingOpen = useGamePaused();
   const [matchMode, setMatchMode] = useState<BattleMatchMode>('lobby');
   const [lobbyPanel, setLobbyPanel] = useState<'menu' | 'host_wait' | 'guest_join'>('menu');
   const [roomCode, setRoomCode] = useState('');
@@ -703,6 +706,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   };
 
   const resetBattlefield = (nextMode: Exclude<BattleMatchMode, 'lobby'>) => {
+    matchModeRef.current = nextMode;
+    setComboPopup(null);
+    setCheer(false);
+    setSummonBanner(null);
+    setDanger(false);
+    dangerRef.current = false;
+    setShowGuide(true);
     doneRef.current = false;
     scoreRef.current = 0;
     guestScoreRef.current = 0;
@@ -839,6 +849,16 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       baseDmg: 0,
       aoeRadius: 0,
     }));
+    // Only the host awards combat points. Mirror its result and siege feedback.
+    setScore(snap.guestScore);
+    if (snap.hostWallHp < allyWallHpRef.current) leftWallFlashRef.current = 0.24;
+    if (snap.guestWallHp < enemyWallHpRef.current) rightWallFlashRef.current = 0.24;
+    if (!wallCollapseRef.current && (!snap.hostWallHp || !snap.guestWallHp)) {
+      const side = snap.guestWallHp === 0 ? 'right' : 'left';
+      wallCollapseRef.current = { side, timer: 0, duration: WALL_COLLAPSE_SECONDS, burstIdx: 0 };
+      scrollToX(side === 'right' ? ENEMY_GOAL_X : KING_LINE_X);
+    }
+    setDanger(snap.guestWallHp < snap.guestWallMaxHp * 0.45);
     allyWallHpRef.current = snap.hostWallHp;
     allyWallMaxHpRef.current = snap.hostWallMaxHp;
     enemyWallHpRef.current = snap.guestWallHp;
@@ -879,7 +899,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     if (msg.type === 'match_over' && matchModeRef.current === 'pvp_guest' && !doneRef.current) {
       doneRef.current = true;
       const guestWon = msg.winner === 'guest';
-      const finalScore = Math.max(scoreRef.current, msg.guestScore) + (guestWon ? 300 : 0);
+      // Both scores in match_over already include the winner's bonus.
+      const finalScore = msg.guestScore;
       if (guestWon) {
         sound.playVictory();
         onComplete(finalScore, mistakesRef.current);
@@ -898,6 +919,18 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setMatchMode('solo');
   };
 
+  const handleConnectionState = (state: P2PConnectionState, detail?: string) => {
+    setP2pState(state);
+    setP2pDetail(detail ?? '');
+    if (state === 'closed' && !doneRef.current) {
+      p2pRef.current = null;
+      matchModeRef.current = 'lobby';
+      setLobbyPanel('menu');
+      setMatchMode('lobby');
+      if (refillTimerRef.current) window.clearInterval(refillTimerRef.current);
+    }
+  };
+
   const startHostingRoom = () => {
     sound.playClick();
     p2pRef.current?.destroy();
@@ -910,8 +943,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       code,
       handleP2PMessage,
       (st, detail) => {
-        setP2pState(st);
-        setP2pDetail(detail ?? '');
+        handleConnectionState(st, detail);
         if (st === 'connected') {
           sound.playVictory();
           resetBattlefield('pvp_host');
@@ -925,9 +957,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   };
 
   const startJoiningRoom = () => {
+    if (p2pState === 'connecting' || p2pState === 'connected') return;
     const clean = normalizeRoomCode(joinCodeInput);
-    if (clean.length < 4) {
+    if (clean.length !== 6) {
       sound.playError();
+      setP2pState('error');
       setP2pDetail('호스트가 알려준 6자리 입장코드를 입력해 주세요.');
       return;
     }
@@ -938,18 +972,20 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       'guest',
       clean,
       handleP2PMessage,
-      (st, detail) => {
-        setP2pState(st);
-        setP2pDetail(detail ?? '');
-      }
+      handleConnectionState
     );
     p2pRef.current = session;
     session.start();
   };
 
-  const copyRoomCode = () => {
+  const copyRoomCode = async () => {
     if (!roomCode) return;
-    navigator.clipboard?.writeText(roomCode).catch(() => {});
+    try {
+      await navigator.clipboard.writeText(roomCode);
+    } catch {
+      setP2pDetail('복사할 수 없어요. 화면의 6자리 코드를 직접 알려 주세요.');
+      return;
+    }
     setCodeCopied(true);
     sound.playClick();
     window.setTimeout(() => setCodeCopied(false), 1800);
@@ -1011,6 +1047,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     combatSheets.cavalry.src = '/assets/unit-cavalry-combat-sheet.png';
     combatSheets.artillery.src = '/assets/unit-artillery-combat-sheet.png';
 
+    const wallAllyImg = new Image();
+    const wallEnemyImg = new Image();
+    wallAllyImg.src = '/assets/wall-ally-sheet.png';
+    wallEnemyImg.src = '/assets/wall-enemy-sheet.png';
+    let prevLeftWallTier = 0;
+    let prevRightWallTier = 0;
+
     let rafId = 0;
     let last = performance.now();
     let enemySpawnTick = 0;
@@ -1026,7 +1069,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     ) => {
       const isRightWall = attackerTeam === 'ally';
       const siegeMult = attackerClass === 'artillery' ? 2.5 : attackerClass === 'cavalry' ? 1.25 : 1.0;
-      const dmg = Math.max(1, Math.round(baseDmg * siegeMult));
+      const wallHp = isRightWall ? enemyWallHpRef.current : allyWallHpRef.current;
+      if (wallHp <= 0) return;
+      const dmg = Math.min(wallHp, Math.max(1, Math.round(baseDmg * siegeMult)));
       const wx = isRightWall ? ENEMY_GOAL_X : KING_LINE_X;
 
       if (isRightWall) {
@@ -1036,6 +1081,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       } else {
         allyWallHpRef.current = Math.max(0, allyWallHpRef.current - dmg);
         leftWallFlashRef.current = 0.24;
+        if (matchMode === 'pvp_host') guestScoreRef.current += dmg * 4;
       }
 
       spawnSparks(wx, hitY, isRightWall ? '#fde047' : '#fb7185', attackerClass === 'artillery' ? 14 : 8);
@@ -1080,7 +1126,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     ) => {
       const mult = getCounterMultiplier(attackerClass, target.unitClass);
       const isCounter = mult > 1.01;
-      const isCrit = !isCounter && attackerTeam === 'ally' && Math.random() < 0.14;
+      const isCrit = !isCounter && (attackerTeam === 'ally' || matchMode === 'pvp_host') && Math.random() < 0.14;
       const rawDmg = baseDmg * mult * (isCrit ? 1.5 : 1);
       const dmg = Math.max(1, Math.round(rawDmg * 10) / 10);
 
@@ -1116,6 +1162,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         spawnSparks(target.x, target.y, target.team === 'enemy' ? '#fb923c' : '#93c5fd', 14);
         if (target.team === 'enemy') {
           setScore((sc) => sc + 45);
+        } else if (matchMode === 'pvp_host') {
+          guestScoreRef.current += 45;
         }
       }
     };
@@ -1317,6 +1365,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     const frame = (now: number) => {
       const rawDt = Math.min((now - last) / 1000, 0.035);
       last = now;
+      if (rankingOpen.current && matchModeRef.current === 'solo') {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
 
       if (hitstopRef.current > 0) {
         hitstopRef.current = Math.max(0, hitstopRef.current - rawDt);
@@ -1344,6 +1396,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       if (rightWallFlashRef.current > 0) rightWallFlashRef.current = Math.max(0, rightWallFlashRef.current - rawDt);
 
       if (isPvpGuest) {
+        if (wallCollapseRef.current) wallCollapseRef.current.timer += rawDt;
         // Guest smoothly extrapolates unit positions between 20Hz Host snapshots
         for (const u of unitsRef.current) {
           if (u.displayHp > u.hp) u.displayHp = Math.max(u.hp, u.displayHp - rawDt * 3.8);
@@ -1804,7 +1857,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
         const startWallCollapse = (side: 'left' | 'right') => {
           if (wallCollapseRef.current) return;
-          wallCollapseRef.current = { side, timer: 0, duration: 1.45, burstIdx: 0 };
+          wallCollapseRef.current = { side, timer: 0, duration: WALL_COLLAPSE_SECONDS, burstIdx: 0 };
           const wx = side === 'right' ? ENEMY_GOAL_X : KING_LINE_X;
           const isDark = side === 'right';
           shakeRef.current = Math.max(shakeRef.current, 0.78);
@@ -1995,7 +2048,15 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       // === RENDER 1400 x 440 HORIZONTAL BATTLEFIELD ===
       ctx.clearRect(0, 0, FIELD_W, FIELD_H);
 
-      // Physical Fortified Stone Castle Wall & Gatehouse with Progressive Cracks, Fire & Crumbling Collapse!
+      // 3D Sprite-Sheet Fortified Castle Gatehouse Wall with 4 Progressive Destruction Stages, Impact Recoil, Smoke & Collapse!
+      const getWallDamageTier = (hp: number, maxHp: number, collapseT: number) => {
+        if (hp <= 0 || collapseT > 0.35) return 3;
+        const pct = hp / Math.max(1, maxHp);
+        if (pct <= 0.36) return 2;
+        if (pct <= 0.68) return 1;
+        return 0;
+      };
+
       const drawCastleWallStructure = (
         wx: number,
         hp: number,
@@ -2004,176 +2065,96 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         flash: number,
         collapseT: number
       ) => {
+        const sheet = isDark ? wallEnemyImg : wallAllyImg;
         const pct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
         const dmg = 1 - pct;
-        const wallTop = 132;
-        const wallBot = 330;
-        const wallH = wallBot - wallTop;
-        const wallW = 30;
-        const shudderX = flash > 0 ? Math.sin(now * 0.09) * 4.5 * (flash / 0.24) : 0;
-        const sinkY = collapseT > 0 ? collapseT * collapseT * 135 : 0;
-        const tilt = collapseT > 0 ? (isDark ? 0.28 : -0.28) * collapseT * collapseT : 0;
+        const wallBot = 338;
+        const drawW = 192;
+        const drawH = 220;
+        const impact = Math.min(1, flash / 0.24);
+        const collapseShake = collapseT > 0 && collapseT < 0.85 ? Math.sin(now * 0.14) * 8 * (1 - collapseT) : 0;
+        const shudderX = (impact > 0 ? Math.sin(now * 0.11) * 7.5 * impact : 0) + collapseShake;
+        const recoilPush = impact > 0 ? (isDark ? 1 : -1) * impact * 5.5 : 0;
+        const squashX = 1 - impact * 0.065;
+        const squashY = 1 + impact * 0.045;
 
         ctx.save();
-        ctx.translate(wx + shudderX, wallBot);
-        ctx.rotate(tilt);
-        ctx.translate(0, -wallBot + sinkY);
+        ctx.translate(wx + shudderX + recoilPush, wallBot);
+        ctx.scale(squashX, squashY);
 
-        // Ground rubble pile when heavily damaged or collapsing
-        if (dmg > 0.35 || collapseT > 0) {
-          const rubbleScale = Math.min(1, dmg * 0.75 + collapseT * 0.95);
-          ctx.save();
-          ctx.translate(0, -sinkY); // Rubble stays grounded!
-          ctx.fillStyle = isDark ? 'rgba(30, 41, 59, 0.9)' : 'rgba(148, 163, 184, 0.9)';
-          for (let r = -3; r <= 3; r++) {
-            const rx = r * 9 * rubbleScale;
-            const ry = wallBot - 4 - Math.abs(r % 2) * 5;
+        // Ground ambient shadow beneath the 3D gatehouse
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(0, -4, drawW * 0.44, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (sheet.complete && sheet.naturalWidth > 0) {
+          const fw = sheet.naturalWidth / 4;
+          const fh = sheet.naturalHeight;
+          const tier = getWallDamageTier(hp, maxHp, collapseT);
+
+          if (collapseT > 0 && collapseT < 0.65) {
+            // Smooth dramatic crumble transition from Frame 2 (Breached) into Frame 3 (Collapsed Rubble)!
+            const blend = Math.max(0, Math.min(1, (collapseT - 0.12) / 0.48));
+            ctx.save();
+            ctx.globalAlpha = 1 - blend;
+            ctx.translate(0, blend * 22);
+            ctx.drawImage(sheet, fw * 2, 0, fw, fh, -drawW / 2, -drawH, drawW, drawH);
+            ctx.restore();
+
+            ctx.save();
+            ctx.globalAlpha = blend;
+            ctx.drawImage(sheet, fw * 3, 0, fw, fh, -drawW / 2, -drawH, drawW, drawH);
+            ctx.restore();
+          } else {
+            ctx.drawImage(sheet, fw * tier, 0, fw, fh, -drawW / 2, -drawH, drawW, drawH);
+          }
+
+          // Directional impact shock flash glow on hit!
+          if (impact > 0.02) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const flashGrad = ctx.createRadialGradient(
+              isDark ? -26 : 26,
+              -drawH * 0.48,
+              6,
+              isDark ? -10 : 10,
+              -drawH * 0.48,
+              drawW * 0.56
+            );
+            flashGrad.addColorStop(0, `rgba(254, 240, 138, ${impact * 0.62})`);
+            flashGrad.addColorStop(0.5, `rgba(251, 146, 60, ${impact * 0.32})`);
+            flashGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+            ctx.fillStyle = flashGrad;
             ctx.beginPath();
-            ctx.ellipse(rx, ry, 10 * rubbleScale, 5.5 * rubbleScale, 0, 0, Math.PI * 2);
+            ctx.arc(isDark ? -12 : 12, -drawH * 0.48, drawW * 0.56, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        // Flickering fire & glowing embers inside breached gatehouse (< 45% HP or collapsing)
+        if (dmg > 0.55 || collapseT > 0) {
+          const flick = Math.sin(now * 0.024 + wx) * 5;
+          const fireAlpha = collapseT > 0 ? Math.max(0.25, 1 - collapseT * 0.55) : Math.min(1, (dmg - 0.52) * 2.2);
+          const flames = [
+            { fx: -14, fy: -62, r: 16 + dmg * 10 },
+            { fx: 12, fy: -50, r: 14 + dmg * 9 },
+            { fx: 0, fy: collapseT > 0.35 ? -44 : -108, r: 13 + dmg * 8 },
+          ];
+          ctx.save();
+          ctx.globalAlpha = fireAlpha;
+          for (const fl of flames) {
+            const fg = ctx.createRadialGradient(fl.fx, fl.fy, 2, fl.fx, fl.fy - 8 + flick * 0.4, fl.r + 8);
+            fg.addColorStop(0, 'rgba(254, 249, 195, 0.92)');
+            fg.addColorStop(0.45, 'rgba(249, 115, 22, 0.72)');
+            fg.addColorStop(1, 'rgba(220, 38, 38, 0)');
+            ctx.fillStyle = fg;
+            ctx.beginPath();
+            ctx.arc(fl.fx, fl.fy - 6 + flick * 0.3, fl.r + 7, 0, Math.PI * 2);
             ctx.fill();
           }
           ctx.restore();
-        }
-
-        if (collapseT < 0.96) {
-          ctx.globalAlpha = Math.max(0, 1 - Math.max(0, collapseT - 0.45) * 1.9);
-
-          // Ground contact shadow
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
-          ctx.beginPath();
-          ctx.ellipse(0, wallBot + 4, 24, 9, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Main stone masonry wall body
-          const stoneGrad = ctx.createLinearGradient(-wallW / 2, wallTop, wallW / 2, wallBot);
-          if (isDark) {
-            stoneGrad.addColorStop(0, '#475569');
-            stoneGrad.addColorStop(0.5, '#334155');
-            stoneGrad.addColorStop(1, '#1e293b');
-          } else {
-            stoneGrad.addColorStop(0, '#e2d6bc');
-            stoneGrad.addColorStop(0.5, '#bfb091');
-            stoneGrad.addColorStop(1, '#8c7d62');
-          }
-          ctx.fillStyle = stoneGrad;
-          ctx.fillRect(-wallW / 2, wallTop, wallW, wallH);
-
-          // Stone block mortar seams
-          ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.72)' : 'rgba(92, 76, 54, 0.55)';
-          ctx.lineWidth = 1.4;
-          const rows = 9;
-          const rowH = wallH / rows;
-          for (let r = 0; r <= rows; r++) {
-            const y = wallTop + r * rowH;
-            ctx.beginPath();
-            ctx.moveTo(-wallW / 2, y);
-            ctx.lineTo(wallW / 2, y);
-            ctx.stroke();
-            if (r < rows) {
-              const splitX = r % 2 === 0 ? -4 : 5;
-              ctx.beginPath();
-              ctx.moveTo(splitX, y);
-              ctx.lineTo(splitX, y + rowH);
-              ctx.stroke();
-            }
-          }
-
-          // Top crenellated stone battlements (merlons)
-          const merlonW = 10;
-          const merlonH = 12;
-          for (let m = -1; m <= 1; m++) {
-            if (dmg > 0.55 && m === 0) continue; // Center merlon blasted off!
-            if (dmg > 0.78 && m === -1) continue; // Side merlon blasted off!
-            ctx.fillStyle = isDark ? '#64748b' : '#ede4cf';
-            ctx.fillRect(m * 11 - merlonW / 2, wallTop - merlonH, merlonW, merlonH);
-            ctx.strokeStyle = isDark ? '#0f172a' : '#6b5c43';
-            ctx.lineWidth = 1.4;
-            ctx.strokeRect(m * 11 - merlonW / 2, wallTop - merlonH, merlonW, merlonH);
-          }
-
-          // Heavy reinforced oak & iron gate in the center of the wall
-          const gateTop = 186;
-          const gateH = 92;
-          const gateW = 20;
-          ctx.fillStyle = isDark ? '#3b1d14' : '#6d3f1f';
-          ctx.fillRect(-gateW / 2, gateTop, gateW, gateH);
-          ctx.strokeStyle = isDark ? '#94a3b8' : '#f59e0b';
-          ctx.lineWidth = 2.2;
-          ctx.strokeRect(-gateW / 2, gateTop, gateW, gateH);
-          // Horizontal iron bands across the wooden gate
-          ctx.fillStyle = isDark ? '#64748b' : '#b45309';
-          ctx.fillRect(-gateW / 2, gateTop + 18, gateW, 5);
-          ctx.fillRect(-gateW / 2, gateTop + 44, gateW, 5);
-          ctx.fillRect(-gateW / 2, gateTop + 70, gateW, 5);
-
-          // Progressive jagged masonry cracks & broken breach holes!
-          if (dmg > 0.14) {
-            ctx.strokeStyle = '#090d16';
-            ctx.lineWidth = 1.6 + dmg * 2.2;
-            ctx.beginPath();
-            ctx.moveTo(-wallW / 2 + 2, wallTop + 26);
-            ctx.lineTo(-2, wallTop + 44);
-            ctx.lineTo(6, wallTop + 62);
-            ctx.lineTo(-5, wallTop + 88);
-            ctx.stroke();
-          }
-          if (dmg > 0.36) {
-            ctx.strokeStyle = '#090d16';
-            ctx.lineWidth = 2.0 + dmg * 2.4;
-            ctx.beginPath();
-            ctx.moveTo(wallW / 2 - 2, wallTop + 104);
-            ctx.lineTo(1, wallTop + 124);
-            ctx.lineTo(-8, wallTop + 148);
-            ctx.lineTo(5, wallTop + 174);
-            ctx.stroke();
-            // Dark jagged breach notch in masonry
-            ctx.fillStyle = '#0f172a';
-            ctx.beginPath();
-            ctx.moveTo(-wallW / 2, wallTop + 34);
-            ctx.lineTo(-3, wallTop + 44);
-            ctx.lineTo(-8, wallTop + 58);
-            ctx.lineTo(-wallW / 2, wallTop + 62);
-            ctx.closePath();
-            ctx.fill();
-          }
-          if (dmg > 0.62) {
-            // Major breach hole through gate + flickering siege flames!
-            ctx.fillStyle = '#090d16';
-            ctx.beginPath();
-            ctx.moveTo(wallW / 2, wallTop + 110);
-            ctx.lineTo(0, wallTop + 122);
-            ctx.lineTo(5, wallTop + 144);
-            ctx.lineTo(wallW / 2, wallTop + 150);
-            ctx.closePath();
-            ctx.fill();
-
-            // Flickering fire & embers on battered ramparts
-            const flick = Math.sin(now * 0.022 + wx) * 4;
-            const flames = [
-              { fx: -6, fy: wallTop + 48, r: 9 + dmg * 6 },
-              { fx: 5, fy: wallTop + 132, r: 10 + dmg * 7 },
-              { fx: 0, fy: wallTop + 8, r: 8 + dmg * 5 },
-            ];
-            for (const fl of flames) {
-              const fg = ctx.createRadialGradient(fl.fx, fl.fy, 1, fl.fx, fl.fy - 6 + flick * 0.4, fl.r + 6);
-              fg.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
-              fg.addColorStop(0.45, 'rgba(249, 115, 22, 0.82)');
-              fg.addColorStop(1, 'rgba(220, 38, 38, 0)');
-              ctx.fillStyle = fg;
-              ctx.beginPath();
-              ctx.arc(fl.fx, fl.fy - 4 + flick * 0.3, fl.r + 5, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-
-          // Outer architectural border + hit flash highlight
-          ctx.strokeStyle = flash > 0 ? '#fef08a' : isDark ? '#0f172a' : '#5c4b32';
-          ctx.lineWidth = flash > 0 ? 3.2 : 2;
-          ctx.strokeRect(-wallW / 2, wallTop, wallW, wallH);
-          if (flash > 0) {
-            ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(0.42, flash * 1.6)})`;
-            ctx.fillRect(-wallW / 2, wallTop, wallW, wallH);
-          }
         }
         ctx.restore();
       };
@@ -2187,12 +2168,59 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           ? Math.min(1, wallCollapseRef.current.timer / wallCollapseRef.current.duration)
           : 0;
 
-      // Ambient dark smoke rising from heavily damaged walls
-      if (allyWallHpRef.current < allyWallMaxHpRef.current * 0.55 && Math.random() < 0.16) {
-        spawnDust(KING_LINE_X, 168 + Math.random() * 95, 1, 'rgba(51, 65, 85, 0.58)');
+      // Trigger dramatic masonry collapse bursts whenever a wall crosses a damage tier (Intact -> Cracked -> Breached -> Ruins)!
+      const curLeftTier = getWallDamageTier(allyWallHpRef.current, allyWallMaxHpRef.current, leftCollapseT);
+      const curRightTier = getWallDamageTier(enemyWallHpRef.current, enemyWallMaxHpRef.current, rightCollapseT);
+      if (curLeftTier > prevLeftWallTier) {
+        spawnWallDebris(KING_LINE_X, 225, 1, false, 18, true);
+        spawnDust(KING_LINE_X, 240, 10, 'rgba(148, 163, 184, 0.78)');
+        spawnSparks(KING_LINE_X, 220, '#fb923c', 16);
+        ringsRef.current.push({ x: KING_LINE_X, y: 230, life: 0, maxLife: 0.46, maxR: 74, color: '#f97316' });
+        shakeRef.current = Math.max(shakeRef.current, 0.42);
       }
-      if (enemyWallHpRef.current < enemyWallMaxHpRef.current * 0.55 && Math.random() < 0.16) {
-        spawnDust(ENEMY_GOAL_X, 168 + Math.random() * 95, 1, 'rgba(30, 41, 59, 0.62)');
+      prevLeftWallTier = curLeftTier;
+
+      if (curRightTier > prevRightWallTier) {
+        spawnWallDebris(ENEMY_GOAL_X, 225, -1, true, 18, true);
+        spawnDust(ENEMY_GOAL_X, 240, 10, 'rgba(51, 65, 85, 0.82)');
+        spawnSparks(ENEMY_GOAL_X, 220, '#fde047', 16);
+        ringsRef.current.push({ x: ENEMY_GOAL_X, y: 230, life: 0, maxLife: 0.46, maxR: 74, color: '#fb923c' });
+        shakeRef.current = Math.max(shakeRef.current, 0.42);
+      }
+      prevRightWallTier = curRightTier;
+
+      // Continuous rising smoke plumes & glowing embers scaling with wall destruction!
+      const allyDmg = 1 - allyWallHpRef.current / Math.max(1, allyWallMaxHpRef.current);
+      if (allyDmg > 0.28 && Math.random() < 0.14 + allyDmg * 0.28) {
+        dustRef.current.push({
+          x: KING_LINE_X + (Math.random() - 0.5) * 68,
+          y: 195 + Math.random() * 88,
+          vx: (Math.random() - 0.5) * 18,
+          vy: -26 - Math.random() * 28,
+          life: 0,
+          maxLife: 0.95 + Math.random() * 0.65,
+          r: 8 + allyDmg * 10 + Math.random() * 6,
+          tint: allyDmg > 0.6 ? 'rgba(30, 41, 59, 0.68)' : 'rgba(100, 116, 139, 0.52)',
+        });
+        if (allyDmg > 0.55 && Math.random() < 0.45) {
+          spawnSparks(KING_LINE_X + (Math.random() - 0.5) * 52, 230 + Math.random() * 55, '#fb923c', 2);
+        }
+      }
+      const enemyDmg = 1 - enemyWallHpRef.current / Math.max(1, enemyWallMaxHpRef.current);
+      if (enemyDmg > 0.28 && Math.random() < 0.14 + enemyDmg * 0.28) {
+        dustRef.current.push({
+          x: ENEMY_GOAL_X + (Math.random() - 0.5) * 68,
+          y: 195 + Math.random() * 88,
+          vx: (Math.random() - 0.5) * 18,
+          vy: -26 - Math.random() * 28,
+          life: 0,
+          maxLife: 0.95 + Math.random() * 0.65,
+          r: 8 + enemyDmg * 10 + Math.random() * 6,
+          tint: enemyDmg > 0.6 ? 'rgba(15, 23, 42, 0.74)' : 'rgba(71, 85, 105, 0.56)',
+        });
+        if (enemyDmg > 0.55 && Math.random() < 0.45) {
+          spawnSparks(ENEMY_GOAL_X + (Math.random() - 0.5) * 52, 230 + Math.random() * 55, '#fde047', 2);
+        }
       }
 
       drawCastleWallStructure(
@@ -2453,6 +2481,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         let left = 5;
         setRefillSec(left);
         refillTimerRef.current = window.setInterval(() => {
+          if (rankingOpen.current && matchModeRef.current === 'solo') return;
           left -= 1;
           if (left <= 0) {
             if (refillTimerRef.current) {
@@ -2486,7 +2515,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     const st = CLASS_STATS[cls];
     const clearedId = tile.id;
     const gain = summoned * 35 + bonus;
-    setScore((s) => s + gain);
+    if (matchModeRef.current !== 'pvp_guest') setScore((s) => s + gain);
     setActiveTileId(null);
     setDrawnEdges([]);
     setQuizPicked([]);
@@ -2556,7 +2585,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     }
     const key = edgeKey(fromIdx, toIdx);
     if (drawnEdges.includes(key)) {
-      sound.playClick();
+      streakRef.current = 0;
+      setComboPopup(null);
+      sound.playError();
+      setMistakes((m) => m + 1);
       onMistake('이미 그은 대각선이에요! 다른 꼭짓점을 이어 보세요.');
       return;
     }
@@ -2572,11 +2604,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const getSvgCoords = (e: React.PointerEvent<SVGSVGElement>) => {
     const svg = svgRef.current;
     if (!svg) return null;
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: ((e.clientX - rect.left) / rect.width) * 260,
-      y: ((e.clientY - rect.top) / rect.height) * 200,
-    };
+    const matrix = svg.getScreenCTM();
+    return matrix ? new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse()) : null;
   };
 
   const activeVerts = activeTile
@@ -2637,8 +2666,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             {lobbyPanel === 'menu' && (
               <div className="battle-lobby-card">
                 <h2><GameIcon name="battle" size={24} /> 왕국 대결전 모드 선택</h2>
-                <p className="battle-lobby-sub">
-                  공용 서버 없이 <strong>호스트 PC가 직접 서버 역할</strong>을 맡아 친구와 1:1 실시간 대결을 펼칠 수 있어요!
+                <p className="battle-lobby-sub" role="status">
+                  {p2pState === 'closed' ? p2pDetail : '방을 만들고 친구에게 입장코드를 알려 주면 1:1 대결을 시작할 수 있어요!'}
                 </p>
                 <div className="battle-lobby-grid">
                   <button type="button" className="battle-lobby-opt is-solo" onClick={startSoloCampaign}>
@@ -2805,9 +2834,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             style={{ width: `${FIELD_W}px`, height: `${FIELD_H}px` }}
           >
             <img src="/assets/battlefield-horiz-2x-bg.jpg" alt="" className="battle-map-img" draggable={false} />
-            <div className="battle-east-pill">
-              {isPvp ? `게스트 성벽 HP ${enemyWallHp}/${enemyWallMaxHp}` : `적군 성벽 HP ${enemyWallHp}/${enemyWallMaxHp}`}
-            </div>
             <canvas
               ref={canvasRef}
               className="battle-canvas"
@@ -2834,7 +2860,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           <div className="battle-progress-track battle-progress-track--inline">
             <div
               className="battle-progress-fill"
-              style={{ width: `${Math.round(((enemyWallMaxHp - enemyWallHp) / Math.max(1, enemyWallMaxHp)) * 100)}%` }}
+              style={{ width: `${Math.round(100 * (1 - (isGuest ? allyWallHp / allyWallMaxHp : enemyWallHp / enemyWallMaxHp)))}%` }}
             />
           </div>
           <span className="battle-stat-enemy">

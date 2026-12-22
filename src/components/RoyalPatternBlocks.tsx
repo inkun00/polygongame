@@ -1,3 +1,4 @@
+import { useGamePaused } from '../game/useGamePaused';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sound } from '../game/audio';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
@@ -34,6 +35,8 @@ interface UnitCell {
 
 interface PlacedPiece {
   uid: number;
+  points: number;
+  threatRelief: number;
   type: PatternPieceType;
   cx: number;
   cy: number;
@@ -419,10 +422,13 @@ const HANDCRAFTED_STAGES: PatternStageDef[] = [
   ),
   buildLatticeStage(
     'pb-7',
-    '쌍둥이 정육각형(12칸) 채우기!',
-    '정육각형 2개 또는 여러 조각을 자유롭게 회전해 빈틈없이 채우세요!',
+    '긴 육각 성벽(12칸) 채우기!',
+    '정육각형·사다리꼴·평행사변형을 자유롭게 회전해 빈틈없이 채우세요!',
     ['hex', 'wideTrapezoid', 'longPara', 'trapezoid', 'parallelogram', 'triangle'],
-    [...hexCoords(1), ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r, c + 2, u])]
+    [
+      [0, 0, true], [0, 1, false], [0, 1, true], [0, 2, false], [0, 2, true], [0, 3, false], [0, 3, true],
+      [1, 0, false], [1, 0, true], [1, 1, false], [1, 1, true], [1, 2, false],
+    ]
   ),
   buildLatticeStage(
     'pb-8',
@@ -438,9 +444,8 @@ const HANDCRAFTED_STAGES: PatternStageDef[] = [
     ['hex', 'bigTriangle', 'trapezoid', 'parallelogram', 'triangle'],
     [
       ...hexCoords(1),
-      [0, 2, true], [0, 3, false], [0, 3, true],
-      [1, 1, false], [1, 1, true], [1, 2, false],
-      [0, 1, false],
+      [0, 2, false], [0, 2, true], [0, 3, false], [0, 3, true],
+      [1, 1, true], [1, 2, false], [1, 2, true],
     ]
   ),
   buildLatticeStage(
@@ -478,12 +483,12 @@ const HANDCRAFTED_STAGES: PatternStageDef[] = [
   buildLatticeStage(
     'pb-14',
     '삼중 육각 방벽(18칸) 채우기!',
-    '세 개의 육각형이 이어진 18칸 성벽을 7종 다각형으로 채워 보세요!',
+    '넓게 이어진 18칸 다각형 성벽을 7종 다각형으로 빈틈없이 채워 보세요!',
     ALL_7_PIECES,
     [
-      ...hexCoords(1),
-      ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r, c + 2, u]),
-      ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r + 2, c, u]),
+      [0, 0, true], [0, 1, false], [0, 1, true], [0, 2, false], [0, 2, true], [0, 3, false], [0, 3, true],
+      [1, -1, true], [1, 0, false], [1, 0, true], [1, 1, false], [1, 1, true], [1, 2, false], [1, 2, true], [1, 3, false],
+      [2, 0, false], [2, 0, true], [2, 1, false],
     ]
   ),
   buildLatticeStage(
@@ -509,13 +514,13 @@ function getStageForIndex(stageIdx: number): PatternStageDef {
   const seed = stageIdx + 1;
   const templates: LatticeCoord[][] = [
     [...hexCoords(2)],
-    [...paraCoords(3, 3), [0, 3, true], [1, 3, false], [1, 3, true]],
+    [...paraCoords(2, 5)],
     [...trapCoords(3, 3)],
-    [...bigTriCoords(4), [4, -3, false], [4, -2, true], [4, -2, false], [4, -1, true]],
+    [...trapCoords(4, 2)],
     [
-      ...hexCoords(1),
-      ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r, c + 2, u]),
-      ...hexCoords(1).map(([r, c, u]): LatticeCoord => [r + 1, c + 1, u]),
+      [0, 0, true], [0, 1, false], [0, 1, true], [0, 2, false], [0, 2, true], [0, 3, false], [0, 3, true],
+      [1, -1, true], [1, 0, false], [1, 0, true], [1, 1, false], [1, 1, true], [1, 2, false], [1, 2, true], [1, 3, false],
+      [2, -1, false], [2, -1, true], [2, 0, false], [2, 0, true], [2, 1, false], [2, 1, true], [2, 2, false],
     ],
   ];
   const base = templates[seed % templates.length];
@@ -544,6 +549,7 @@ interface RoyalPatternBlocksProps {
  * polygon's area with zero overhang and zero overlap clears the stage!
  */
 export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComplete: _onComplete, onDefeat, onMistake }) => {
+  const rankingOpen = useGamePaused();
   const [stageIdx, setStageIdx] = useState(0);
   const stage = useMemo(() => getStageForIndex(stageIdx), [stageIdx]);
   const [selectedTool, setSelectedTool] = useState<PatternPieceType>(HANDCRAFTED_STAGES[0].palette[0]);
@@ -609,8 +615,10 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'r' || e.key === 'R' || e.key === ' ') {
+      if (rankingOpen.current) return;
+      if (e.code === 'KeyT' || e.key === 't' || e.key === 'T' || e.code === 'KeyR' || e.key === 'r' || e.key === 'R' || e.key === ' ') {
         e.preventDefault();
+        sound.playClick();
         setToolRotation((r) => (r + 60) % 360);
       }
     };
@@ -642,9 +650,13 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
     const frame = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.035);
       last = now;
+      if (rankingOpen.current) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
       const timeSec = now * 0.001;
 
-      if (!doneRef.current) {
+      if (!doneRef.current && !nextTimerRef.current) {
         const rate = 1.85 + stageIdxRef.current * 0.36;
         threatRef.current = Math.min(100, threatRef.current + rate * dt);
         if (threatRef.current >= 100) {
@@ -765,23 +777,28 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
   const toSvgPoint = (e: React.PointerEvent<SVGSVGElement>) => {
     const svg = svgRef.current;
     if (!svg) return null;
-    const rect = svg.getBoundingClientRect();
-    const [vx, vy, vw, vh] = stage.viewBox.split(' ').map(Number);
-    return {
-      x: vx + ((e.clientX - rect.left) / rect.width) * vw,
-      y: vy + ((e.clientY - rect.top) / rect.height) * vh,
-    };
+    const matrix = svg.getScreenCTM();
+    return matrix ? new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse()) : null;
   };
 
   const handleRemovePiece = (uid: number, e: React.PointerEvent) => {
     e.stopPropagation();
-    if (doneRef.current || nextTimerRef.current) return;
+    if (e.button !== 0 || doneRef.current || nextTimerRef.current) return;
+    const piece = placed.find((p) => p.uid === uid);
+    if (!piece) return;
     sound.playClick();
+    // Undo only the rewards actually applied, preserving elapsed siege time.
+    setScore((total) => total - piece.points);
+    threatRef.current = Math.min(100, threatRef.current + piece.threatRelief);
+    setThreatPct(Math.round(threatRef.current));
+    streakRef.current = 0;
+    setComboPopup(null);
+    setCheer(false);
     setPlaced((prev) => prev.filter((p) => p.uid !== uid));
   };
 
   const handleSvgClick = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (doneRef.current || nextTimerRef.current) return;
+    if (e.button !== 0 || doneRef.current || nextTimerRef.current) return;
     const pt = toSvgPoint(e);
     if (!pt) return;
 
@@ -808,8 +825,11 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
         sound.playSnap();
       }
 
+      const areaGain = best.cellIds.length;
       const newPiece: PlacedPiece = {
         uid: ++pieceUid,
+        points: areaGain * 60 + bonus,
+        threatRelief: Math.min(threatRef.current - 4, areaGain * 7),
         type: selectedTool,
         cx: best.cx,
         cy: best.cy,
@@ -819,10 +839,9 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
       const nextPlaced = [...placed, newPiece];
       setPlaced(nextPlaced);
 
-      const areaGain = best.cellIds.length;
-      const nextScore = scoreRef.current + areaGain * 60 + bonus;
+      const nextScore = scoreRef.current + newPiece.points;
       setScore(nextScore);
-      threatRef.current = Math.max(4, threatRef.current - areaGain * 7);
+      threatRef.current -= newPiece.threatRelief;
       setThreatPct(Math.round(threatRef.current));
       spawnBurst(236, 110, PIECE_META[selectedTool].color);
 
@@ -849,6 +868,8 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
       }
     } else {
       mistakesRef.current += 1;
+      streakRef.current = 0;
+      setComboPopup(null);
       sound.playError();
       setWrongPulse(pt);
       onMistake('도형 밖으로 삐져나가거나 겹쳐요! 🔄 회전하거나 빈 공간을 눌러 맞춰 보세요.');
@@ -882,7 +903,7 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
 
       {/* Free-Form Area-Exact Silhouette Tiling Board */}
       <div className="pattern-board-wrap">
-        <p className="pattern-hint-line">💡 {stage.hint}</p>
+        <p className="pattern-hint-line">💡 {stage.hint} (키보드 T키로 회전!)</p>
 
         <svg
           ref={svgRef}
@@ -992,9 +1013,9 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
             type="button"
             className="pattern-rotate-btn"
             onClick={() => rotateTool(60)}
-            title="조각 60° 회전 (단축키 R 또는 우클릭)"
+            title="조각 60° 회전 (키보드 T키 또는 우클릭)"
           >
-            <strong>🔄 회전</strong>
+            <strong>🔄 회전 (T)</strong>
             <span>{toolRotation}°</span>
           </button>
         </div>

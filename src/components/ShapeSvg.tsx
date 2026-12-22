@@ -81,6 +81,9 @@ export const ShapeSvg: React.FC<{
     case 'triangle':
       content = <polygon points="18,78 82,78 36,20" fill={fill} stroke={stroke} strokeWidth="4" strokeLinejoin="round" />;
       break;
+    case 'regular-tri':
+      content = <polygon points={regularPolygonPoints(3, 50, 58, 36)} fill={fill} stroke={stroke} strokeWidth="4" strokeLinejoin="round" />;
+      break;
     case 'trapezoid':
       content = <polygon points="24,26 72,26 86,74 14,74" fill={fill} stroke={stroke} strokeWidth="4" strokeLinejoin="round" />;
       break;
