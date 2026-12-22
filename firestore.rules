@@ -8,8 +8,7 @@ service cloud.firestore {
         request.resource.data.keys().hasAll(['mode', 'nickname', 'score', 'mistakes', 'cleared', 'created_at']) &&
         request.resource.data.mode in ['mine', 'acid', 'monster', 'quiz', 'ice', 'pattern', 'battle'] &&
         request.resource.data.nickname is string &&
-        request.resource.data.nickname.size() >= 1 &&
-        request.resource.data.nickname.size() <= 16 &&
+        request.resource.data.nickname.matches('^[가-힣]{1,6}$') &&
         request.resource.data.score is int &&
         request.resource.data.score >= 0 &&
         request.resource.data.mistakes is int &&

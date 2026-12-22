@@ -113,10 +113,22 @@ try {
     await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
     await page.waitForTimeout(400);
   }
-  await page.locator('.hof-nick-input').fill('  ');
-  await page.locator('.hof-submit-btn').click();
-  assert.match(await page.locator('.hof-saved-msg').innerText(), /닉네임/);
-  await page.locator('.hof-nick-input').fill('연습');
+  const nick = page.locator('.hof-nick-input');
+  assert.equal(await nick.getAttribute('maxlength'), '6');
+  for (const name of ['', '  ', '한 글', '용사a', '왕1', '왕!', '왕👑', 'ㅂ', '한글이름일곱자']) {
+    await nick.fill(name);
+    if (name.length > 6) assert.equal((await nick.inputValue()).length, 6);
+    else {
+      await page.locator('.hof-submit-btn').click();
+      assert.match(await page.locator('.hof-saved-msg').innerText(), /한글.*6/);
+    }
+  }
+  await nick.fill('왕');
+  await nick.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  assert.equal(await nick.inputValue(), '왕');
+  const nickname = '다각형구조대';
+  await nick.fill(nickname);
+  assert.equal(await page.locator('.hof-saved-msg').count(), 0);
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function () {
@@ -126,15 +138,30 @@ try {
   });
   await page.locator('.hof-submit-btn').click();
   await page.getByText(/저장하지 못했어요/).waitFor();
-  await page.locator('.hof-submit-btn').click();
+  await nick.press('Enter');
   await page.getByText(/이 기기에만 저장/).waitFor();
   await page.locator('.result-actions').getByText('명예의 전당').click();
-  await page.locator('.is-highlight').getByText('연습').waitFor();
+  await page.locator('.is-highlight').getByText(nickname, { exact: true }).waitFor();
   await page.locator('.hof-close-btn').click();
   await page.getByText('바로 재도전').click();
   await page.locator('.mode-intro-start-btn').click();
   assert.equal(await page.locator('.rm-tile:disabled').count(), 35);
-  console.log('PASS 패배, 공백 닉네임 거부, 저장 실패 후 재시도, 로컬 등록, 재도전 초기화');
+  console.log('PASS 패배, 한글 닉네임 6자 제한, 조합 중 Enter, 저장 재시도, 로컬 등록, 재도전 초기화');
+  const accepted = await page.evaluate(async () => {
+    const { submitHallOfFameEntry } = await import('/src/game/supabase.ts');
+    const saved = [];
+    for (const nickname of ['왕', '다각형구조대', '한글이름일곱자', '왕 ', 'ㄱ', 'a', '123', '']) {
+      try {
+        const result = await submitHallOfFameEntry({ mode: 'acid', nickname, score: 1, mistakes: 0, cleared: true });
+        saved.push(result.saved.nickname);
+      } catch (error) {
+        if (!error.message.includes('한글')) throw error;
+      }
+    }
+    return saved;
+  });
+  assert.deepEqual(accepted, ['왕', '다각형구조대']);
+  console.log('PASS 저장 함수에서도 한글 1~6자만 허용');
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

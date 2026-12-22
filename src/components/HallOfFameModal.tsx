@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   fetchTop10,
   HALL_OF_FAME_MODES,
+  NICKNAME_MAX_LENGTH,
   type HallOfFameEntry,
   type HallOfFameMode,
 } from '../game/supabase';
@@ -100,7 +101,7 @@ export const HallOfFameModal: React.FC<Props> = ({
             <strong>
               <GameIcon name={activeMeta.id} size={18} /> {activeMeta.label} TOP 10
             </strong>
-            <small>10위 이내 달성 시 닉네임 등록 가능</small>
+            <small>10위 이내 등록 가능 · 한글 1~{NICKNAME_MAX_LENGTH}자</small>
           </div>
 
           {errorMsg && <div className="hof-error-banner">⚠️ {errorMsg}</div>}

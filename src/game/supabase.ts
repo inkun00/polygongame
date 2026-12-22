@@ -54,6 +54,13 @@ if (isFirebaseConfigured) {
 const COLLECTION_NAME = 'polygon_hall_of_fame';
 const LOCAL_STORAGE_KEY = 'royal_polygon_hall_of_fame_v1';
 
+export const NICKNAME_MAX_LENGTH = 6;
+export const NICKNAME_HINT = `닉네임은 한글로만 1~${NICKNAME_MAX_LENGTH}자 입력해 주세요.`;
+
+export function isValidNickname(name: string): boolean {
+  return name.length <= NICKNAME_MAX_LENGTH && /^[가-힣]+$/.test(name);
+}
+
 function sortEntries(entries: HallOfFameEntry[]): HallOfFameEntry[] {
   return [...entries].sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
@@ -159,7 +166,8 @@ export async function submitHallOfFameEntry(params: {
   source: 'firebase' | 'local';
   error?: string;
 }> {
-  const cleanNick = params.nickname.trim().slice(0, 16) || '용사';
+  const cleanNick = params.nickname.normalize('NFC');
+  if (!isValidNickname(cleanNick)) throw new Error(NICKNAME_HINT);
   const safeScore = Math.max(0, Math.round(params.score));
   const safeMistakes = Math.max(0, Math.round(params.mistakes));
   const createdAt = new Date().toISOString();

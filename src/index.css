@@ -4431,6 +4431,8 @@ body,
 
 .hof-mode-heading {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   align-items: baseline;
   justify-content: space-between;
   margin-bottom: 10px;
@@ -4509,9 +4511,12 @@ body,
 .hof-nick-cell {
   font-weight: 800;
   color: #f8fafc;
+  overflow-wrap: anywhere;
 }
 
 .hof-clear-tag {
+  display: inline-block;
+  white-space: nowrap;
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 999px;
@@ -4525,6 +4530,14 @@ body,
 .hof-score-cell {
   font-weight: 900;
   color: #fde047;
+}
+
+@media (max-width: 420px) {
+  .hof-table th, .hof-table td { padding: 7px 3px; }
+  .hof-table th { white-space: nowrap; }
+  .hof-table td { font-size: 12px; }
+  .hof-rank-cell { width: 32px; }
+  .hof-clear-tag { display: block; width: fit-content; margin: 3px 0 0; }
 }
 
 .hof-mistake-cell,
@@ -4585,6 +4598,12 @@ body,
   color: #bbf7d0;
   font-size: 12.5px;
   font-weight: 800;
+}
+
+.hof-saved-msg.is-error {
+  background: rgba(127, 29, 29, 0.5);
+  border-color: #f87171;
+  color: #fecaca;
 }
 
 

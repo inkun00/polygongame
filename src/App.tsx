@@ -13,6 +13,9 @@ import { sound } from './game/audio';
 import { GamePauseContext } from './game/useGamePaused';
 import {
   checkTop10Qualification,
+  isValidNickname,
+  NICKNAME_HINT,
+  NICKNAME_MAX_LENGTH,
   submitHallOfFameEntry,
   type HallOfFameMode,
 } from './game/supabase';
@@ -90,10 +93,10 @@ export default function App() {
   const handleRegisterHallOfFame = async () => {
     if (hofSubmitting || hofSavedId) return;
     const round = roundRef.current;
-    const clean = nicknameInput.trim();
-    if (!clean) {
+    const clean = nicknameInput.normalize('NFC');
+    if (!isValidNickname(clean)) {
       sound.playError();
-      setHofSaveMsg('닉네임을 1~16자로 입력해 주세요.');
+      setHofSaveMsg(NICKNAME_HINT);
       return;
     }
     setHofSubmitting(true);
@@ -164,6 +167,51 @@ export default function App() {
       evaluateTop10(activeGame, finalScore, finalMistakes);
     },
     [activeGame, evaluateTop10]
+  );
+
+  const hallOfFamePrompt = (
+    <>
+      {top10Eligible && !hofSavedId && (
+        <div className="hof-register-box">
+          <div className="hof-register-title">
+            🎉 명예의 전당 <strong>TOP {top10Rank}</strong> 진입! 닉네임을 남기세요
+          </div>
+          <div className="hof-register-row">
+            <input
+              type="text"
+              className="hof-nick-input"
+              aria-label="닉네임"
+              placeholder={`한글 1~${NICKNAME_MAX_LENGTH}자`}
+              maxLength={NICKNAME_MAX_LENGTH}
+              value={nicknameInput}
+              disabled={hofSubmitting}
+              onChange={(e) => {
+                setNicknameInput(e.target.value);
+                setHofSaveMsg(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  handleRegisterHallOfFame();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="hof-submit-btn"
+              onClick={handleRegisterHallOfFame}
+              disabled={hofSubmitting}
+            >
+              {hofSubmitting ? '저장 중...' : '🏆 등록'}
+            </button>
+          </div>
+        </div>
+      )}
+      {hofSaveMsg && (
+        <div className={`hof-saved-msg${hofSavedId ? '' : ' is-error'}`} role="status">
+          {hofSaveMsg}
+        </div>
+      )}
+    </>
   );
 
   return (
@@ -386,35 +434,7 @@ export default function App() {
                 </div>
               </div>
 
-              {top10Eligible && !hofSavedId && (
-                <div className="hof-register-box">
-                  <div className="hof-register-title">
-                    🎉 명예의 전당 <strong>TOP {top10Rank}</strong> 진입! 닉네임을 남기세요
-                  </div>
-                  <div className="hof-register-row">
-                    <input
-                      type="text"
-                      className="hof-nick-input"
-                      value={nicknameInput}
-                      onChange={(e) => setNicknameInput(e.target.value)}
-                      placeholder="닉네임 (최대 16자)"
-                      maxLength={16}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !hofSubmitting) handleRegisterHallOfFame();
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="hof-submit-btn"
-                      onClick={handleRegisterHallOfFame}
-                      disabled={hofSubmitting}
-                    >
-                      {hofSubmitting ? '저장 중...' : '🏆 등록'}
-                    </button>
-                  </div>
-                </div>
-              )}
-              {hofSaveMsg && <div className="hof-saved-msg">{hofSaveMsg}</div>}
+              {hallOfFamePrompt}
 
               <div className="result-actions">
                 <button
@@ -501,35 +521,7 @@ export default function App() {
                 </div>
               </div>
 
-              {top10Eligible && !hofSavedId && (
-                <div className="hof-register-box">
-                  <div className="hof-register-title">
-                    🎉 명예의 전당 <strong>TOP {top10Rank}</strong> 진입! 닉네임을 남기세요
-                  </div>
-                  <div className="hof-register-row">
-                    <input
-                      type="text"
-                      className="hof-nick-input"
-                      value={nicknameInput}
-                      onChange={(e) => setNicknameInput(e.target.value)}
-                      placeholder="닉네임 (최대 16자)"
-                      maxLength={16}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !hofSubmitting) handleRegisterHallOfFame();
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="hof-submit-btn"
-                      onClick={handleRegisterHallOfFame}
-                      disabled={hofSubmitting}
-                    >
-                      {hofSubmitting ? '저장 중...' : '🏆 등록'}
-                    </button>
-                  </div>
-                </div>
-              )}
-              {hofSaveMsg && <div className="hof-saved-msg">{hofSaveMsg}</div>}
+              {hallOfFamePrompt}
 
               <div className="result-actions">
                 <button

@@ -4,7 +4,7 @@
 create table if not exists public.hall_of_fame (
   id uuid primary key default gen_random_uuid(),
   mode text not null check (mode in ('mine', 'acid', 'monster', 'quiz', 'ice', 'pattern', 'battle')),
-  nickname text not null check (char_length(trim(nickname)) between 1 and 16),
+  nickname text not null check (nickname ~ '^[가-힣]{1,6}$'),
   score integer not null check (score >= 0),
   mistakes integer not null default 0 check (mistakes >= 0),
   cleared boolean not null default false,
@@ -27,7 +27,7 @@ create policy "hall_of_fame_insert_public"
   on public.hall_of_fame
   for insert
   with check (
-    char_length(trim(nickname)) between 1 and 16
+    nickname ~ '^[가-힣]{1,6}$'
     and score >= 0
     and mistakes >= 0
   );
