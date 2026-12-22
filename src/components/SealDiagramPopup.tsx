@@ -5,6 +5,7 @@ import { InteractiveDiagonalPad } from './InteractiveDiagonalPad';
 interface SealDiagramPopupProps {
   stageId: string;
   badge: string;
+  prompt: string;
   caption?: string;
 }
 
@@ -44,10 +45,8 @@ export const hasSealDiagram = (stageId: string): boolean => DIAGRAM_IDS.has(stag
  * Floating textbook-style SVG diagram popup rendered outside the left edge
  * of the centered game shell for visual polygon problems.
  */
-export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, badge, caption }) => {
-  if (!hasSealDiagram(stageId)) return null;
-
-  let title = '참고 그림';
+export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, badge, prompt, caption }) => {
+  let title = hasSealDiagram(stageId) ? '참고 그림' : '봉인 문제';
   let body: React.ReactNode = null;
 
   if (stageId === 'f-b9') {
@@ -273,12 +272,13 @@ export const SealDiagramPopup: React.FC<SealDiagramPopupProps> = ({ stageId, bad
   }
 
   return createPortal(
-    <aside className="fire-diagram-popup" role="dialog" aria-label={`${badge} ${title} 그림`}>
+    <aside className="fire-diagram-popup" role="dialog" aria-label={`${badge} ${title}`}>
       <div className="fire-diagram-header">
         <span className="fire-diagram-badge">{badge}</span>
         <span className="fire-diagram-title">{title}</span>
       </div>
-      <div className="fire-diagram-body">{body}</div>
+      <div className="fire-left-prompt">{prompt}</div>
+      {body && <div className="fire-diagram-body">{body}</div>}
       {caption && <div className="fire-diagram-caption">{caption}</div>}
     </aside>,
     document.body

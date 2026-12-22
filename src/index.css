@@ -4922,3 +4922,16 @@ body {
 .mode-intro-actions .royal-choice-btn {
   flex: 1;
 }
+
+
+/* Always-visible Left Question Text inside Fire Gate Panel */
+.fire-left-prompt {
+  padding: 10px 12px;
+  font-size: 14.5px;
+  font-weight: 900;
+  color: #fef08a;
+  line-height: 1.45;
+  word-break: keep-all;
+  background: rgba(15, 23, 42, 0.72);
+  border-bottom: 1px solid rgba(250, 204, 21, 0.28);
+}

@@ -904,10 +904,11 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
           🔥 STAGE {gameStage} · 블록을 눌러 배출!
         </div>
       </div>
-      {/* Floating textbook diagram popup outside the LEFT side of the game screen */}
+      {/* Always-visible Left Question & Diagram Panel outside the LEFT side of the game screen */}
       <SealDiagramPopup
         stageId={stage.id}
-        badge={badgeLabel}
+        badge={`STAGE ${gameStage} · ${badgeLabel}`}
+        prompt={stage.prompt}
         caption={
           stage.id === 'f-b16'
             ? '대각선 = 이웃하지 않은 두 꼭짓점을 이은 선분'
