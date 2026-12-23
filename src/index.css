@@ -2870,14 +2870,6 @@ body,
   border-color: #fde047;
 }
 
-.defeat-battle-glow {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(127, 29, 29, 0.55) 0%, rgba(153, 27, 27, 0.72) 70%, #fca5a5 100%);
-  pointer-events: none;
-  z-index: 2;
-}
-
 .battle-game-root {
   flex: 1;
   display: flex;

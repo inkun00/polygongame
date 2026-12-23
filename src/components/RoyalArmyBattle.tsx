@@ -1,4 +1,5 @@
 import { useGamePaused } from '../game/useGamePaused';
+import { BattleResult } from './BattleResult';
 import { spend } from '../charge/wallet';
 import React, { useEffect, useRef, useState } from 'react';
 import { sound } from '../game/audio';
@@ -471,6 +472,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const ready=useRef<((start:boolean)=>void)|null>(null);
   const admitting=useRef<BattleP2PSession|null>(null);
   const rankingOpen = useGamePaused();
+  const [clearedStage, setClearedStage] = useState<number | null>(null);
+  const stagePaused = useRef(false);
+  useEffect(() => {
+    for (const result of ['victory', 'defeat']) {
+      const artwork = new Image();
+      artwork.src = `/assets/battle-${result}.webp`;
+    }
+  }, []);
   const [matchMode, setMatchMode] = useState<BattleMatchMode>('lobby');
   const [lobbyPanel, setLobbyPanel] = useState<'menu' | 'host_wait' | 'guest_join'>('menu');
   const [roomCode, setRoomCode] = useState('');
@@ -1430,7 +1439,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     const frame = (now: number) => {
       const rawDt = Math.min((now - last) / 1000, 0.035);
       last = now;
-      if (rankingOpen.current && matchModeRef.current === 'solo') {
+      if (stagePaused.current || (rankingOpen.current && matchModeRef.current === 'solo')) {
         rafId = requestAnimationFrame(frame);
         return;
       }
@@ -1990,7 +1999,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               doneRef.current = true;
               onDefeat(scoreRef.current, mistakesRef.current);
             } else {
-              // Enemy Fortress Wall Demolished -> Advance to NEXT STAGE!
+              // Prepare the next wave, but wait for the player before running it.
+              stagePaused.current = true;
+              setClearedStage(battleStageRef.current);
+              setActiveTileId(null);
               const nextSt = battleStageRef.current + 1;
               battleStageRef.current = nextSt;
               setBattleStage(nextSt);
@@ -2025,7 +2037,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               }
               setRefillSec(0);
               setTiles(createBattleTiles());
-              flashBanner(`적 성벽 함락! STAGE ${nextSt} 돌입 (적 성벽 내구도 ${nextEnemyMax})!`, 2800);
               if (scrollWrapRef.current) {
                 const el = scrollWrapRef.current;
                 el.scrollLeft = Math.max(0, FIELD_W * 0.48 - el.clientWidth * 0.5);
@@ -2861,6 +2872,19 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
   return (
     <div className="battle-horiz-root">
+      {clearedStage !== null && (
+        <BattleResult
+          outcome="stage"
+          cleared={clearedStage}
+          score={score}
+          mistakes={mistakes}
+          onContinue={() => {
+            setClearedStage(null);
+            stagePaused.current = false;
+            flashBanner(`STAGE ${battleStage} 돌입! 적 성벽 내구도 ${enemyWallMaxHp}`, 2800);
+          }}
+        />
+      )}
       {/* Top Bar */}
       <div className="mine-mission-bar battle-top-bar">
         <span className="mine-mission-badge">

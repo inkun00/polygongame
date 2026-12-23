@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameIcon } from './components/GameIcon';
+import { BattleResult } from './components/BattleResult';
 import { Charge } from './charge/Charge';
 import { loadSet, readWallet, spend, subscribe, type Wallet } from './charge/wallet';
 import { HallOfFameModal } from './components/HallOfFameModal';
@@ -439,8 +440,22 @@ export default function App() {
           </div>
         )}
 
+        {activeGame === 'battle' && (phase === 'victory' || phase === 'defeat') && (
+          <BattleResult
+            outcome={phase}
+            score={score}
+            mistakes={mistakes}
+            leaderboard={hallOfFamePrompt}
+            onRetry={() => startSubgame('battle')}
+            onRanking={() => openHallOfFame('battle')}
+            onHome={home}
+            coins={wallet?.balance ?? 0}
+            onRecharge={recharge}
+          />
+        )}
+
         {/* VICTORY SCREEN */}
-        {phase === 'victory' && (
+        {phase === 'victory' && activeGame !== 'battle' && (
           <div className="mine-end-screen">
             <div className="mine-title-hero">
               <img src="/assets/castle-bg.jpg" alt="" className="mine-bg-img" />
@@ -454,11 +469,9 @@ export default function App() {
                     ? '괴물 손을 물리쳤습니다!'
                     : activeGame === 'ice'
                       ? '얼음 다리 구출 완료!'
-                      : activeGame === 'battle'
-                        ? '왕국 대결전 대승리!'
-                        : activeGame === 'pattern'
-                          ? '모양 조각 성벽 완성!'
-                          : '불길의 성문 탈출 성공!'}
+                      : activeGame === 'pattern'
+                        ? '모양 조각 성벽 완성!'
+                        : '불길의 성문 탈출 성공!'}
               </h2>
               <p className="result-sub">다각형 6단원 실력이 한층 더 탄탄해졌어요!</p>
               <div className="result-stats">
@@ -494,7 +507,7 @@ export default function App() {
         )}
 
         {/* DEFEAT SCREEN */}
-        {phase === 'defeat' && (
+        {phase === 'defeat' && activeGame !== 'battle' && (
           <div className="mine-end-screen">
             <div className="mine-title-hero">
               <img src="/assets/mine-bg.jpg" alt="" className="mine-bg-img" />
@@ -512,8 +525,6 @@ export default function App() {
                     <div className="defeat-acid-glow" aria-hidden="true" />
                   ) : activeGame === 'ice' ? (
                     <div className="defeat-ice-glow" aria-hidden="true" />
-                  ) : activeGame === 'battle' ? (
-                    <div className="defeat-battle-glow" aria-hidden="true" />
                   ) : (
                     <img src="/assets/siege-ram-pillar.png" alt="" className="end-ram-preview" />
                   )}
@@ -529,11 +540,9 @@ export default function App() {
                     ? '앗! 슬라임이 왕에게 닿았어요!'
                     : activeGame === 'ice'
                       ? '앗! 얼음물이 왕에게 닿았어요!'
-                      : activeGame === 'battle'
-                        ? '앗! 우리 성벽이 무너졌어요!'
-                        : activeGame === 'monster'
-                          ? '앗! 괴물 손에 붙잡혔어요!'
-                          : '앗! 공성 기둥이 왕에게 닿았어요!'}
+                      : activeGame === 'monster'
+                        ? '앗! 괴물 손에 붙잡혔어요!'
+                        : '앗! 공성 기둥이 왕에게 닿았어요!'}
               </h2>
               <p className="result-sub">
                 {activeGame === 'quiz'
@@ -542,11 +551,9 @@ export default function App() {
                     ? '위에 표시된 조건에 맞는 도형을 골라 슬라임이 빠질 길을 만드세요!'
                     : activeGame === 'ice'
                       ? '다각형과 성질 카드를 빨리 짝지어 얼음물을 빼내세요!'
-                      : activeGame === 'battle'
-                        ? '대각선을 그리거나 퀴즈를 풀어 병사를 보내고 상대 성벽을 먼저 무너뜨리세요!'
-                        : activeGame === 'monster'
-                          ? '목표에 맞는 타일을 부숴 왕을 괴물 손에서 멀리 밀어내세요!'
-                          : '조각을 돌려 빈칸에 맞춰 보세요. 테두리 안을 모두 채우면 성벽이 완성돼요!'}
+                      : activeGame === 'monster'
+                        ? '목표에 맞는 타일을 부숴 왕을 괴물 손에서 멀리 밀어내세요!'
+                        : '조각을 돌려 빈칸에 맞춰 보세요. 테두리 안을 모두 채우면 성벽이 완성돼요!'}
               </p>
               <div className="result-stats">
                 <div>
