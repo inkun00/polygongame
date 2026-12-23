@@ -174,6 +174,15 @@ assert.ok(grade(qid('short70'), ['변의 길이가 달라요']));
 assert.ok(!grade(qid('short70'), ['각의 크기가 달라요']));
 assert.ok(grade(qid('short71'), ['각의 크기가 모두 같지 않습니다']));
 assert.ok(!grade(qid('short71'), ['각의 크기가 같아요']));
+assert.ok(grade(qid('short70'), ['변의 길이가 모두 같지 않기 때문이에요.']));
+assert.ok(grade(qid('short71'), ['각의 크기가 모두 같지 않기 때문이에요.']));
+assert.ok(grade(qid('short70'), ['변의 길이가 모두 같지는 않다']));
+assert.ok(grade(qid('short71'), ['각의 크기가 모두 같지는 않다']));
+assert.ok(grade(qid('short71'), ['각의 크기가 서로 다르다']));
+assert.ok(!grade(qid('short70'), ['모든 변의 길이가 서로 달라요.']));
+assert.ok(!grade(qid('short71'), ['네 각의 크기가 모두 달라요.']));
+assert.ok(!grade(qid('short70'), ['네 변의 길이가 전부 다르기 때문이에요.']));
+assert.ok(!grade(qid('short71'), ['모든 각의 크기가 각각 달라요.']));
 assert.ok(
   !validLoop([
     [0, 0],
