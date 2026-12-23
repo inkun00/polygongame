@@ -88,6 +88,22 @@ try {
   console.log('PASS 회전, 배치 취소, 순위표 일시 정지와 재개');
 
   const guest = await ctx.newPage();
+  const checkKings = async (tab, label) => {
+    const field = tab.locator('.battle-h-viewport');
+    assert.equal(await field.locator('.battle-king-left-pos').count(), 1);
+    const king = field.getByRole('img', { name: label });
+    await king.waitFor();
+    await tab.locator('.battle-cam-btn').last().click();
+    await tab.waitForFunction(() => {
+      const field = document.querySelector('.battle-h-viewport');
+      return field.scrollLeft > field.scrollWidth / 2;
+    });
+    const view = await field.boundingBox();
+    const sprite = await king.boundingBox();
+    assert.ok(sprite.y >= view.y && sprite.y + sprite.height <= view.y + view.height,
+      label + '이 전장 위아래로 잘림');
+    assert.ok(await king.evaluate(el => el.offsetLeft > el.offsetParent.clientWidth / 2));
+  };
   await guest.goto(base);
   await start(page, 'battle');
   await start(guest, 'battle');
@@ -110,11 +126,15 @@ try {
   await input.fill(code.toLowerCase());
   await input.press('Enter');
   for (const p of [page, guest]) await p.locator('.battle-horiz-root').waitFor();
+  for (const p of [page, guest]) await checkKings(p, '게스트 요새의 오크 왕');
   assert.equal(await balance(),3);
   await home(guest);
   await page.getByText(/대결이 종료됐어요/).waitFor();
   await page.locator('.battle-lobby-opt.is-solo').click();
   await page.locator('.battle-poly-grid--bottom').waitFor();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await checkKings(page, '적군 요새의 오크 왕');
+  await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await balance(),2);
   await home(page);
   console.log('PASS 잘못된 입장코드, 두 탭 대결, 이탈 후 솔로 전환');

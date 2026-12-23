@@ -2948,6 +2948,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               height={76}
               className="battle-king-left-pos"
             />
+            <div
+              className="king-full-sprite battle-king-right-pos"
+              role="img"
+              aria-label={isPvp ? '게스트 요새의 오크 왕' : '적군 요새의 오크 왕'}
+            />
           </div>
         </div>
       </div>

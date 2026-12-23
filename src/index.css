@@ -3796,6 +3796,7 @@ body,
 }
 
 .battle-h-viewport {
+  container-type: size;
   flex: 1;
   min-height: 0;
   overflow-x: auto;
@@ -3835,6 +3836,29 @@ body,
   transform: translate(-50%, -50%);
   z-index: 7;
   pointer-events: none;
+}
+
+/* The right parapet sits higher than the royal tower, just behind the brazier. */
+.battle-king-right-pos {
+  position: absolute;
+  right: 115px;
+  /* Anchor the boots to the parapet and leave 4px above the crown on short screens. */
+  bottom: calc(50% + 35px);
+  transform: translateX(50%);
+  z-index: 7;
+  height: 76px;
+  height: clamp(44px, 50cqh - 39px, 76px);
+  aspect-ratio: 256 / 280;
+  background-image: url('/assets/orc-king-sheet.webp');
+  filter: drop-shadow(1px 2px 1px #180e17aa);
+  animation: orcKingWatch 2.8s steps(1) infinite;
+}
+
+@keyframes orcKingWatch {
+  0%, 100% { background-position-x: 0%; }
+  35% { background-position-x: 33.3333%; }
+  59% { background-position-x: 66.6667%; }
+  64% { background-position-x: 100%; }
 }
 
 .battle-bottom-dock {
