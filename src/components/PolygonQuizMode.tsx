@@ -393,7 +393,7 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
-    const webgl = new WebGLStagePresenter(canvas, BOARD_W, TOTAL_H, 'lava', dpr, '/assets/mine-bg.jpg');
+    const webgl = new WebGLStagePresenter(canvas, BOARD_W, TOTAL_H, 'lava', dpr, '/assets/mine-bg.webp');
     const ctx = webgl.drawCtx;
 
     let rafId = 0;
@@ -882,7 +882,7 @@ export const PolygonQuizMode: React.FC<PolygonQuizModeProps> = ({ onComplete: _o
 
       {/* Unified Single-Chamber Physics Stage: Falling Lava + Gravity Letter-Block Pile */}
       <div className="acid-stage unified-liquid-stage" style={{ height: `${TOTAL_H}px` }}>
-        <img src="/assets/mine-bg.jpg" alt="" className="unified-stage-bg" draggable={false} />
+        <img src="/assets/mine-bg.webp" alt="" className="unified-stage-bg" draggable={false} />
         <div className="fire-stage-tint unified-stage-tint" />
 
         <div className={`fire-shaft-bg is-seamless ${blastFlash ? 'is-cooled' : ''}`} style={{ height: `${STAGE_H}px` }}>

@@ -714,7 +714,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
 
       <div className="door-stage" style={{ height: `${TOTAL_H}px` }}>
         <div className="door-dungeon" style={{ height: `${STAGE_H}px` }}>
-          <img src="/assets/castle-bg.jpg" alt="" className="mine-bg-img" draggable={false} />
+          <img src="/assets/castle-bg.webp" alt="" className="mine-bg-img" draggable={false} />
           <div className="door-dungeon-tint" />
           <div className={`door-wood-door ${wallDanger ? 'is-danger' : ''}`} style={{ left: `${doorX}px` }} />
           <KingSprite
@@ -724,7 +724,7 @@ export const RoyalMonsterDoor: React.FC<RoyalMonsterDoorProps> = ({ onComplete: 
             style={{ left: `${doorX + 24}px` }}
           />
           <img
-            src="/assets/monster-hand.png"
+            src="/assets/monster-hand.webp"
             alt="괴물 손"
             className="door-monster-hand"
             style={{ right: `${-78 + clawOffset * 1.15}px` }}

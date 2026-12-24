@@ -45,10 +45,10 @@ export const KingScene: React.FC<KingSceneProps> = ({
 
   const kingSprite =
     mood === 'victory'
-      ? '/assets/king-victory.png'
+      ? '/assets/king-victory.webp'
       : mood === 'calm'
-        ? '/assets/king-calm.png'
-        : '/assets/king-panic.png';
+        ? '/assets/king-calm.webp'
+        : '/assets/king-panic.webp';
 
   const tintColor =
     hazard === 'lava'
@@ -123,7 +123,7 @@ export const KingScene: React.FC<KingSceneProps> = ({
 
         {/* Generated Royal Kingdom Castle Background */}
         <image
-          href="/assets/castle-bg.jpg"
+          href="/assets/castle-bg.webp"
           x="0"
           y="-14"
           width="400"

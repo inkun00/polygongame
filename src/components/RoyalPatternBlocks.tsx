@@ -641,7 +641,7 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
     const ctx = webgl.drawCtx;
 
     const ramImg = new Image();
-    ramImg.src = '/assets/siege-ram-pillar.png';
+    ramImg.src = '/assets/siege-ram-pillar.webp';
 
     let rafId = 0;
     let last = performance.now();
@@ -890,7 +890,7 @@ export const RoyalPatternBlocks: React.FC<RoyalPatternBlocksProps> = ({ onComple
 
       {/* Top Royal Siege Wall Chamber (WebGL2) */}
       <div className="pattern-siege-stage" style={{ height: `${CANVAS_H}px` }}>
-        <img src="/assets/castle-bg.jpg" alt="" className="mine-bg-img" draggable={false} />
+        <img src="/assets/castle-bg.webp" alt="" className="mine-bg-img" draggable={false} />
         <div className="door-dungeon-tint" />
         <KingSprite
           mood={cheer ? 'victory' : threatPct > 70 ? 'panic' : 'idle'}

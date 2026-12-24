@@ -1,5 +1,5 @@
 .app-backdrop:has(.game-shell > .battle-result) {
-  background: url('/assets/battlefield-horiz-2x-bg.jpg') center / cover;
+  background: url('/assets/battlefield-horiz-2x-bg.webp') center / cover;
 }
 .game-shell.mine-shell:has(> .battle-result) {
   background: transparent;

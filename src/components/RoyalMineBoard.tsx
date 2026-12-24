@@ -331,7 +331,7 @@ export const MINE_MISSIONS: MineMission[] = [
     hazard: 'rocks',
     hazardLabel: '돌무더기',
     hazardIcon: '🪨',
-    bgSrc: '/assets/mine-bg.jpg',
+    bgSrc: '/assets/mine-bg.webp',
     tint: 'rgba(0, 0, 0, 0.08)',
     wrongHint: '곡선이 섞인 비다각형만 부수세요!',
     filter: (s) => !s.isPolygon,
@@ -343,7 +343,7 @@ export const MINE_MISSIONS: MineMission[] = [
     hazard: 'lava',
     hazardLabel: '용암',
     hazardIcon: '🌋',
-    bgSrc: '/assets/mine-bg.jpg',
+    bgSrc: '/assets/mine-bg.webp',
     tint: 'rgba(185, 28, 28, 0.36)',
     wrongHint: '변이 3개인 삼각형만 부수세요!',
     filter: (s) => s.sides === 3,
@@ -355,7 +355,7 @@ export const MINE_MISSIONS: MineMission[] = [
     hazard: 'water',
     hazardLabel: '홍수',
     hazardIcon: '🌊',
-    bgSrc: '/assets/castle-bg.jpg',
+    bgSrc: '/assets/castle-bg.webp',
     tint: 'rgba(14, 116, 144, 0.28)',
     wrongHint: '변이 4개인 사각형만 부수세요!',
     filter: (s) => s.sides === 4,
@@ -367,7 +367,7 @@ export const MINE_MISSIONS: MineMission[] = [
     hazard: 'bugs',
     hazardLabel: '벌레',
     hazardIcon: '🪲',
-    bgSrc: '/assets/castle-bg.jpg',
+    bgSrc: '/assets/castle-bg.webp',
     tint: 'rgba(20, 83, 45, 0.38)',
     wrongHint: '변이 5개인 오각형만 부수세요!',
     filter: (s) => s.sides === 5,
@@ -379,7 +379,7 @@ export const MINE_MISSIONS: MineMission[] = [
     hazard: 'lava',
     hazardLabel: '용암',
     hazardIcon: '🌋',
-    bgSrc: '/assets/mine-bg.jpg',
+    bgSrc: '/assets/mine-bg.webp',
     tint: 'rgba(185, 28, 28, 0.42)',
     wrongHint: '변과 각이 모두 같은 정다각형만 부수세요!',
     filter: (s) => s.isRegular,
@@ -1275,7 +1275,7 @@ export const RoyalMineBoard: React.FC<RoyalMineBoardProps> = ({
           <div className="mine-tint-layer" style={{ background: mission.tint }} />
           <div className="drill-wall-wrap" style={{ left: `${drillLeftOffset}px` }}>
             <img
-              src="/assets/drill-wall.png"
+              src="/assets/drill-wall.webp"
               alt="드릴 벽"
               className={`drill-wall-img ${victory ? '' : 'is-vibrating'}`}
               draggable={false}

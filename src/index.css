@@ -41,7 +41,7 @@ body,
   padding: 0;
   background:
     radial-gradient(circle at center, rgba(15, 10, 30, 0.25) 0%, rgba(12, 7, 24, 0.72) 100%),
-    url('/assets/app-backdrop.jpg') center / cover no-repeat;
+    url('/assets/app-backdrop.webp') center / cover no-repeat;
 }
 
 @media (min-width: 560px) {
@@ -1549,7 +1549,7 @@ body,
   bottom: 4px;
   width: 226px;
   height: 212px;
-  background-image: url('/assets/king-monster-grab-sheet.png');
+  background-image: url('/assets/king-monster-grab-sheet.webp');
   background-repeat: no-repeat;
   background-size: 904px 212px;
   background-position: 0px 0px;
@@ -1590,7 +1590,7 @@ body,
   padding: clamp(10px, 3.5vw, 20px);
   background:
     linear-gradient(180deg, #1b1333d9, #17142ce6 65%, #0a1020d9),
-    url('/assets/castle-bg.jpg') center / cover;
+    url('/assets/castle-bg.webp') center / cover;
   gap: clamp(12px, 2.8dvh, 26px);
   display: flex;
   flex-direction: column;
@@ -2457,27 +2457,27 @@ body,
 }
 
 .king-full-sprite--idle {
-  background-image: url('/assets/king-full-idle-sheet.png');
+  background-image: url('/assets/king-full-idle-sheet.webp');
   animation: kingSpriteFrames4 1.1s steps(4) infinite;
 }
 
 .king-full-sprite--panic {
-  background-image: url('/assets/king-full-panic-sheet.png');
+  background-image: url('/assets/king-full-panic-sheet.webp');
   animation: kingSpriteFrames4 0.56s steps(4) infinite;
 }
 
 .king-full-sprite--victory {
-  background-image: url('/assets/king-full-victory-sheet.png');
+  background-image: url('/assets/king-full-victory-sheet.webp');
   animation: kingSpriteFrames4 0.68s steps(4) infinite;
 }
 
 .king-full-sprite--push {
-  background-image: url('/assets/king-full-push-sheet.png');
+  background-image: url('/assets/king-full-push-sheet.webp');
   animation: kingSpriteFrames4 0.62s steps(4) infinite;
 }
 
 .king-full-sprite--command {
-  background-image: url('/assets/king-full-command-sheet.png');
+  background-image: url('/assets/king-full-command-sheet.webp');
   animation: kingSpriteFrames4 1.05s steps(4) infinite;
 }
 
@@ -4728,7 +4728,7 @@ body {
   background: transparent !important;
   border: 0 solid transparent !important;
   border-radius: 0 !important;
-  border-image-source: url('/assets/ui/btn-gold-wide.png') !important;
+  border-image-source: url('/assets/ui/btn-gold-wide.webp') !important;
   border-image-slice: 62 108 fill !important;
   border-image-width: 15px 26px !important;
   border-image-repeat: stretch !important;
@@ -4746,7 +4746,7 @@ body {
   background: transparent !important;
   border: 0 solid transparent !important;
   border-radius: 0 !important;
-  border-image-source: url('/assets/ui/btn-iron-wide.png') !important;
+  border-image-source: url('/assets/ui/btn-iron-wide.webp') !important;
   border-image-slice: 62 108 fill !important;
   border-image-width: 11px 20px !important;
   border-image-repeat: stretch !important;
@@ -4757,7 +4757,7 @@ body {
 }
 
 .battle-cam-btn.is-mid {
-  border-image-source: url('/assets/ui/btn-gold-wide.png') !important;
+  border-image-source: url('/assets/ui/btn-gold-wide.webp') !important;
   color: #291403 !important;
   text-shadow: 0 1px 0 rgba(255, 246, 200, 0.7);
 }
@@ -4766,7 +4766,7 @@ body {
   background: transparent !important;
   border: 0 solid transparent !important;
   border-radius: 0 !important;
-  border-image-source: url('/assets/ui/btn-blue.png') !important;
+  border-image-source: url('/assets/ui/btn-blue.webp') !important;
   border-image-slice: 56 80 fill !important;
   border-image-width: 12px 18px !important;
   border-image-repeat: stretch !important;
@@ -4782,7 +4782,7 @@ body {
   background: transparent !important;
   border: 0 solid transparent !important;
   border-radius: 0 !important;
-  border-image-source: url('/assets/ui/btn-red.png') !important;
+  border-image-source: url('/assets/ui/btn-red.webp') !important;
   border-image-slice: 56 80 fill !important;
   border-image-width: 12px 18px !important;
   border-image-repeat: stretch !important;
@@ -4797,7 +4797,7 @@ body {
   background: transparent !important;
   border: 0 solid transparent !important;
   border-radius: 0 !important;
-  border-image-source: url('/assets/ui/btn-gold.png') !important;
+  border-image-source: url('/assets/ui/btn-gold.webp') !important;
   border-image-slice: 56 80 fill !important;
   border-image-width: 12px 18px !important;
   border-image-repeat: stretch !important;

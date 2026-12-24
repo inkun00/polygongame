@@ -308,7 +308,7 @@ export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onC
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
-    const webgl = new WebGLStagePresenter(canvas, BOARD_W, TOTAL_H, 'water', dpr, '/assets/castle-bg.jpg');
+    const webgl = new WebGLStagePresenter(canvas, BOARD_W, TOTAL_H, 'water', dpr, '/assets/castle-bg.webp');
     const ctx = webgl.drawCtx;
 
     // Start with a clearly visible icy pool (~34%) so every match drain is unmistakable!
@@ -660,7 +660,7 @@ export const RoyalIceBridge: React.FC<RoyalIceBridgeProps> = ({ onComplete: _onC
       )}
 
       <div className="acid-stage unified-liquid-stage" style={{ height: `${TOTAL_H}px` }}>
-        <img src="/assets/castle-bg.jpg" alt="" className="unified-stage-bg" draggable={false} />
+        <img src="/assets/castle-bg.webp" alt="" className="unified-stage-bg" draggable={false} />
         <div className="ice-stage-tint unified-stage-tint" />
 
         <div className="ice-shaft-bg is-seamless" style={{ height: `${STAGE_H}px` }}>

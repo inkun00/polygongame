@@ -290,8 +290,8 @@ export default function App() {
         {phase === 'title' && (
           <div className="mine-title-screen">
             <div className="mine-title-hero">
-              <img src="/assets/title-kingdom-peril.jpg" alt="위기에 처한 다각형 왕국" className="mine-bg-img" />
-              <img src="/assets/king-panic.png" alt="왕" className="title-king-preview king-sprite-panic" />
+              <img src="/assets/title-kingdom-peril.webp" alt="위기에 처한 다각형 왕국" className="mine-bg-img" />
+              <img src="/assets/king-panic.webp" alt="왕" className="title-king-preview king-sprite-panic" />
             </div>
             <div className="mine-title-body">
               <h1 className="game-title">다각형 왕국 구출작전</h1>
@@ -458,8 +458,8 @@ export default function App() {
         {phase === 'victory' && activeGame !== 'battle' && (
           <div className="mine-end-screen">
             <div className="mine-title-hero">
-              <img src="/assets/castle-bg.jpg" alt="" className="mine-bg-img" />
-              <img src="/assets/king-victory.png" alt="왕 환호" className="end-king-sprite king-sprite-cheer" />
+              <img src="/assets/castle-bg.webp" alt="" className="mine-bg-img" />
+              <img src="/assets/king-victory.webp" alt="왕 환호" className="end-king-sprite king-sprite-cheer" />
             </div>
             <div className="result-panel">
               <h2>
@@ -510,7 +510,7 @@ export default function App() {
         {phase === 'defeat' && activeGame !== 'battle' && (
           <div className="mine-end-screen">
             <div className="mine-title-hero">
-              <img src="/assets/mine-bg.jpg" alt="" className="mine-bg-img" />
+              <img src="/assets/mine-bg.webp" alt="" className="mine-bg-img" />
               {activeGame === 'monster' ? (
                 <div
                   className="end-monster-grab-sprite"
@@ -526,9 +526,9 @@ export default function App() {
                   ) : activeGame === 'ice' ? (
                     <div className="defeat-ice-glow" aria-hidden="true" />
                   ) : (
-                    <img src="/assets/siege-ram-pillar.png" alt="" className="end-ram-preview" />
+                    <img src="/assets/siege-ram-pillar.webp" alt="" className="end-ram-preview" />
                   )}
-                  <img src="/assets/king-panic.png" alt="왕 위기" className="end-king-sprite king-sprite-panic" />
+                  <img src="/assets/king-panic.webp" alt="왕 위기" className="end-king-sprite king-sprite-panic" />
                 </>
               )}
             </div>

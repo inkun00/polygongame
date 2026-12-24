@@ -27,7 +27,7 @@ interface GameIconProps {
 
 export const GameIcon: React.FC<GameIconProps> = ({ name, size = 20, className = '', alt = '' }) => (
   <img
-    src={`/assets/icons/${name}.png`}
+    src={`/assets/icons/${name}.webp`}
     alt={alt}
     width={size}
     height={size}

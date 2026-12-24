@@ -1,4 +1,4 @@
-// Pixel coordinates on battlefield-horiz-2x-bg.jpg, measured inward from
+// Pixel coordinates on battlefield-horiz-2x-bg.webp, measured inward from
 // each edge. The two towers have different parapets and taper toward the back.
 type Point = [number, number];
 const gates = {

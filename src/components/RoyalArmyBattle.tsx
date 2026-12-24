@@ -1108,23 +1108,23 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       cavalry: new Image(),
       artillery: new Image(),
     };
-    moveSheets.spearman.src = '/assets/unit-spearman-move-sheet.png';
-    moveSheets.archer.src = '/assets/unit-archer-move-sheet.png';
-    moveSheets.cavalry.src = '/assets/unit-cavalry-move-sheet.png';
-    moveSheets.artillery.src = '/assets/unit-artillery-move-sheet.png';
+    moveSheets.spearman.src = '/assets/unit-spearman-move-sheet.webp';
+    moveSheets.archer.src = '/assets/unit-archer-move-sheet.webp';
+    moveSheets.cavalry.src = '/assets/unit-cavalry-move-sheet.webp';
+    moveSheets.artillery.src = '/assets/unit-artillery-move-sheet.webp';
 
-    combatSheets.spearman.src = '/assets/unit-spearman-combat-sheet.png';
-    combatSheets.archer.src = '/assets/unit-archer-combat-sheet.png';
-    combatSheets.cavalry.src = '/assets/unit-cavalry-combat-sheet.png';
-    combatSheets.artillery.src = '/assets/unit-artillery-combat-sheet.png';
+    combatSheets.spearman.src = '/assets/unit-spearman-combat-sheet.webp';
+    combatSheets.archer.src = '/assets/unit-archer-combat-sheet.webp';
+    combatSheets.cavalry.src = '/assets/unit-cavalry-combat-sheet.webp';
+    combatSheets.artillery.src = '/assets/unit-artillery-combat-sheet.webp';
 
     const wallBot = 316;
     const drawAllyGate = createGateRenderer(false, KING_LINE_X, wallBot);
     const drawEnemyGate = createGateRenderer(true, FIELD_W - ENEMY_GOAL_X, wallBot);
     const wallAllyImg = new Image();
     const wallEnemyImg = new Image();
-    wallAllyImg.src = '/assets/wall-ally-sheet.png';
-    wallEnemyImg.src = '/assets/wall-enemy-sheet.png';
+    wallAllyImg.src = '/assets/wall-ally-sheet.webp';
+    wallEnemyImg.src = '/assets/wall-enemy-sheet.webp';
     let prevLeftWallTier = 0;
     let prevRightWallTier = 0;
 
@@ -2746,7 +2746,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         </div>
 
         <div className="battle-lobby-stage">
-          <img src="/assets/battlefield-horiz-bg.jpg" alt="" className="battle-lobby-bg" draggable={false} />
+          <img src="/assets/battlefield-horiz-bg.webp" alt="" className="battle-lobby-bg" draggable={false} />
           <div className="battle-lobby-overlay">
             {lobbyPanel === 'menu' && (
               <div className="battle-lobby-card">
@@ -2935,7 +2935,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             className="battle-h-world"
             style={{ width: `${FIELD_W}px`, height: `${FIELD_H}px` }}
           >
-            <img src="/assets/battlefield-horiz-2x-bg.jpg" alt="" className="battle-map-img" draggable={false} />
+            <img src="/assets/battlefield-horiz-2x-bg.webp" alt="" className="battle-map-img" draggable={false} />
             <canvas
               ref={canvasRef}
               className="battle-canvas"
