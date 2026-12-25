@@ -157,6 +157,9 @@ try {
   await input.fill(code.toLowerCase());
   await input.press('Enter');
   for (const p of [page, guest]) await p.locator('.battle-horiz-root').waitFor();
+  for (const p of [page, guest]) {
+    assert.match(await p.locator('.battle-stat-enemy').innerText(), /게스트 3명 · 성벽 160/);
+  }
   for (const p of [page, guest]) await checkKings(p, '게스트 요새의 오크 왕');
   assert.equal(await balance(),3);
   await chooseShape(page, true);
@@ -167,6 +170,7 @@ try {
   await page.getByText(/대결이 종료됐어요/).waitFor();
   await page.locator('.battle-lobby-opt.is-solo').click();
   await page.locator('.battle-poly-grid--bottom').waitFor();
+  assert.match(await page.locator('.battle-stat-enemy').innerText(), /적군 57명 · 성벽 120/);
   await page.setViewportSize({ width: 320, height: 568 });
   await checkKings(page, '적군 요새의 오크 왕');
   const guide = page.locator('.battle-counter-pill');

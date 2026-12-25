@@ -23,6 +23,7 @@ import {
   guardTarget, getCounterMultiplier, isBow, type UnitClass,
 } from '../game/battleRules';
 import { createBattleTiles, diagonalError, edgeKey, type BattlePolygonTile } from '../game/battleCards';
+import { SOLO_OPENING, soloDifficulty, soloMarchSpeed, soloReinforcements } from '../game/soloBattle';
 
 interface Soldier {
   id: number;
@@ -197,7 +198,6 @@ interface RoyalArmyBattleProps {
 }
 
 const UNIT_CLASSES = Object.keys(CLASS_STATS) as UnitClass[];
-const STAGE_ENEMY_WAVES = [14, 18, 22, 26, 30];
 const PVP_BREAKTHROUGH_GOAL = 5;
 
 type BattleMatchMode = 'lobby' | 'solo' | 'pvp_host' | 'pvp_guest';
@@ -238,7 +238,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const [mistakes, setMistakes] = useState(0);
   const [battleStage, setBattleStage] = useState(1);
   const [allyCount, setAllyCount] = useState(4);
-  const [enemyCount, setEnemyCount] = useState(8 + STAGE_ENEMY_WAVES[0]);
+  const [enemyCount, setEnemyCount] = useState(SOLO_OPENING.length + soloDifficulty(1).reserves);
   const [allyWallHp, setAllyWallHp] = useState(SOLO_ALLY_WALL_HP);
   const [allyWallMaxHp, setAllyWallMaxHp] = useState(SOLO_ALLY_WALL_HP);
   const [enemyWallHp, setEnemyWallHp] = useState(getSoloEnemyWallMaxHp(1));
@@ -282,7 +282,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const mistakesRef = useRef(0);
   const streakRef = useRef(0);
   const comboIdRef = useRef(0);
-  const enemiesRemainingToSpawnRef = useRef(STAGE_ENEMY_WAVES[0]);
+  const enemiesRemainingToSpawnRef = useRef(soloDifficulty(1).reserves);
   const allyWallHpRef = useRef(SOLO_ALLY_WALL_HP);
   const allyWallMaxHpRef = useRef(SOLO_ALLY_WALL_HP);
   const enemyWallHpRef = useRef(getSoloEnemyWallMaxHp(1));
@@ -386,8 +386,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
   const makeSoldier = (team: 'ally' | 'enemy', unitClass: UnitClass, x: number, y: number, pvpFair = false): Soldier => {
     const st = CLASS_STATS[unitClass];
-    const hp = pvpFair || team === 'ally' ? st.maxHp : Math.round(st.maxHp * 0.82);
-    const moveSpd = pvpFair ? st.allySpeed : team === 'ally' ? st.allySpeed : st.enemySpeed;
+    const soloEnemy = !pvpFair && team === 'enemy';
+    const stage = battleStageRef.current;
+    const hp = soloEnemy ? Math.round(st.maxHp * soloDifficulty(stage).hpScale) : st.maxHp;
+    const moveSpd = soloEnemy ? soloMarchSpeed(st, stage) : st.allySpeed;
     const [minY, maxY] = getWalkableYBounds(x);
     return {
       id: ++unitUid,
@@ -464,10 +466,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   };
 
   // Keep the opening skirmish near the camera as the road grows.
-  const soloFormation = (offset: number): Soldier[] => {
-    const ranks: UnitClass[] = ['spearman', 'cavalry', 'swordsman', 'archer', 'spearman', 'cavalry', 'longbow', 'artillery'];
-    const troops = ranks.map((type, i) => makeSoldier(
-      'enemy', type, FIELD_CENTER + offset + Math.floor(i / 3) * 110 + (Math.random() - 0.5) * 28,
+  const soloFormation = (): Soldier[] => {
+    const troops = SOLO_OPENING.map((type, i) => makeSoldier(
+      'enemy', type, FIELD_CENTER + 40 + Math.floor(i / 3) * 110 + (Math.random() - 0.5) * 28,
       175 + (i % 3) * 56 + (Math.random() - 0.5) * 14
     ));
     troops.push(
@@ -535,10 +536,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     dmgTextsRef.current = [];
 
     if (nextMode === 'solo') {
-      unitsRef.current = soloFormation(60);
-      enemiesRemainingToSpawnRef.current = STAGE_ENEMY_WAVES[0];
+      unitsRef.current = soloFormation();
+      enemiesRemainingToSpawnRef.current = soloDifficulty(1).reserves;
       setAllyCount(4);
-      setEnemyCount(8 + STAGE_ENEMY_WAVES[0]);
+      setEnemyCount(SOLO_OPENING.length + enemiesRemainingToSpawnRef.current);
     } else if (nextMode === 'pvp_host') {
       // Symmetrical 1:1 PvP opening vanguard around the central road
       const initial: Soldier[] = [
@@ -1185,7 +1186,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
       const isPvpHost = matchModeRef.current === 'pvp_host';
       const isPvpGuest = matchModeRef.current === 'pvp_guest';
-      const timeScale = isPvpHost || isPvpGuest ? 1 : drawingRef.current ? 0.3 : 1;
+      const difficulty = soloDifficulty(battleStageRef.current);
+      const timeScale = !isPvpHost && !isPvpGuest && drawingRef.current ? difficulty.drawingSpeed : 1;
       const dt = rawDt * timeScale;
       const dt60 = rawDt * 60;
       const viewportH = scrollWrapRef.current?.clientHeight ?? FIELD_H;
@@ -1220,14 +1222,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       if (!isPvpHost && !doneRef.current && enemiesRemainingToSpawnRef.current > 0) {
         enemySpawnTick += dt;
         const activeEnemies = unitsRef.current.filter((u) => u.team === 'enemy' && !u.dying).length;
-        const spawnCadence = Math.max(2.8, 3.8 - (battleStageRef.current - 1) * 0.25);
-        if (enemySpawnTick >= spawnCadence && activeEnemies < 12 + battleStageRef.current) {
+        if (enemySpawnTick >= difficulty.interval && activeEnemies < difficulty.capacity) {
           enemySpawnTick = 0;
-          const batch = Math.min(2, enemiesRemainingToSpawnRef.current);
+          const batch = Math.min(difficulty.batch, difficulty.capacity - activeEnemies, enemiesRemainingToSpawnRef.current);
           enemiesRemainingToSpawnRef.current -= batch;
-          const pool = UNIT_CLASSES;
-          for (let i = 0; i < batch; i++) {
-            const cls = pool[Math.floor(Math.random() * pool.length)];
+          for (const cls of soloReinforcements(unitsRef.current, batch)) {
             const sy = FIELD_H * 0.5 + (Math.random() - 0.5) * 76;
             unitsRef.current.push(makeSoldier('enemy', cls, ENEMY_GOAL_X - 12, sy));
             spawnDust(ENEMY_GOAL_X - 14, sy, 2);
@@ -1520,13 +1519,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         } else if (target && bestDist < 280) {
           u.inCombat = false;
           if (u.unitClass === 'artillery') u.deployed = false; // Must re-deploy after rolling forward!
-          const spd = isPvpHost || u.team === 'ally' ? st.allySpeed : st.enemySpeed;
+          const spd = isPvpHost || u.team === 'ally' ? st.allySpeed : soloMarchSpeed(st, battleStageRef.current);
           u.vx = ((target.x - u.x) / bestDist) * spd;
           u.vy = ((target.y - u.y) / bestDist) * spd;
         } else {
           u.inCombat = false;
           if (u.unitClass === 'artillery') u.deployed = false;
-          const spd = isPvpHost || u.team === 'ally' ? st.allySpeed : st.enemySpeed;
+          const spd = isPvpHost || u.team === 'ally' ? st.allySpeed : soloMarchSpeed(st, battleStageRef.current);
           u.vx = u.team === 'ally' ? spd : -spd;
           u.vy *= 0.88;
         }
@@ -1770,11 +1769,15 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               setEnemyWallHp(nextEnemyMax);
               setEnemyWallMaxHp(nextEnemyMax);
 
-              unitsRef.current = soloFormation(140);
+              unitsRef.current = soloFormation();
               projectilesRef.current = [];
               guardsRef.current = createGuards();
               wallDebrisRef.current = [];
-              enemiesRemainingToSpawnRef.current = 14 + (nextSt - 1) * 4;
+              enemySpawnTick = 0;
+              enemiesRemainingToSpawnRef.current = soloDifficulty(nextSt).reserves;
+              setAllyCount(4);
+              setEnemyCount(SOLO_OPENING.length + enemiesRemainingToSpawnRef.current);
+              setPushPct(0);
               if (refillTimerRef.current) {
                 window.clearInterval(refillTimerRef.current);
                 refillTimerRef.current = null;
@@ -1792,7 +1795,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         }
 
         uiTick += rawDt;
-        if (uiTick >= 0.2) {
+        if (uiTick >= 0.2 && !stagePaused.current) {
           uiTick = 0;
           const totalEnemiesLeft = curEnemies + enemiesRemainingToSpawnRef.current;
           setAllyCount(curAllies);
@@ -2534,7 +2537,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                   <button type="button" className="battle-lobby-opt is-solo" onClick={startSoloCampaign}>
                     <GameIcon name="castle" size={38} />
                     <strong>솔로 무한 캠페인</strong>
-                    <small>AI 대군과 무한 스테이지</small>
+                    <small>자주 쓰는 병종을 노리는 적 증원군</small>
                   </button>
                   <button type="button" className="battle-lobby-opt is-host" onClick={startHostingRoom}>
                     <GameIcon name="crown" size={38} />

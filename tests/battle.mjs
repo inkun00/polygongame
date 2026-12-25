@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { CLASS_STATS, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget } from '../src/game/battleRules.ts';
 import { createBattleTiles, diagonalError, edgeKey } from '../src/game/battleCards.ts';
 import { guardPost } from '../src/game/castleGate.ts';
+import { SOLO_OPENING, soloDifficulty, soloReinforcements, soloMarchSpeed } from '../src/game/soloBattle.ts';
 
 const units = Object.keys(CLASS_STATS);
 assert.equal(units.length, 6);
@@ -26,6 +27,34 @@ assert.equal(getCounterMultiplier('cavalry','longbow'), 2);
 assert.equal(getCounterMultiplier('longbow','archer'), 1.8);
 assert.equal(getCounterMultiplier('swordsman','spearman'), 1.65);
 console.log('PASS 6병종 상성과 사거리, 전장 길이');
+
+const first = soloDifficulty(1);
+assert.deepEqual([SOLO_OPENING.length, first.reserves, first.batch, first.interval], [15, 42, 3, 3]);
+assert.equal(first.hpScale, 1.1);
+assert.equal(first.drawingSpeed, 0.72);
+for (let stage = 2; stage <= 10; stage++) {
+  const prev = soloDifficulty(stage - 1);
+  const next = soloDifficulty(stage);
+  assert.ok(next.reserves >= prev.reserves && next.capacity >= prev.capacity);
+  assert.ok(next.interval <= prev.interval && next.hpScale >= prev.hpScale);
+  assert.ok(next.interval >= 2 && next.capacity <= 36 && next.hpScale <= 1.4);
+}
+assert.deepEqual(soloDifficulty(1000), soloDifficulty(10));
+for (const type of units) {
+  const st = CLASS_STATS[type];
+  assert.equal(soloMarchSpeed(st, 1), Math.round(st.allySpeed * 0.92));
+  assert.equal(soloMarchSpeed(st, 10), st.allySpeed);
+  const troops = [
+    { team: 'ally', unitClass: type, dying: false },
+    { team: 'enemy', unitClass: 'cavalry', dying: false },
+    { team: 'ally', unitClass: 'archer', dying: true },
+  ];
+  const wave = soloReinforcements(troops, 3);
+  assert.equal(wave.length, 3);
+  assert.ok(wave.some(attacker => getCounterMultiplier(attacker, type) > 1));
+  assert.equal(soloReinforcements([], 1).length, 1);
+}
+console.log('PASS 솔로 증원과 상성 대응, 후반 난이도 상한');
 const guards = createGuards();
 for (const team of ['ally', 'enemy']) {
   const posts = guards.filter(g => g.team === team);

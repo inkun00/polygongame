@@ -14,7 +14,6 @@ export const CLASS_STATS: Record<
     speedLabel: string;
     maxHp: number;
     allySpeed: number;
-    enemySpeed: number;
     range: number;
     cdAlly: number;
     cdEnemy: number;
@@ -31,7 +30,6 @@ export const CLASS_STATS: Record<
     speedLabel: '이속 보통',
     maxHp: 20,
     allySpeed: 46,
-    enemySpeed: 26,
     range: 48,
     cdAlly: 1.2,
     cdEnemy: 1.45,
@@ -47,7 +45,6 @@ export const CLASS_STATS: Record<
     speedLabel: '이속 빠름',
     maxHp: 12,
     allySpeed: 70,
-    enemySpeed: 38,
     range: 215,
     cdAlly: 1.35,
     cdEnemy: 1.65,
@@ -63,7 +60,6 @@ export const CLASS_STATS: Record<
     speedLabel: '이속 최속',
     maxHp: 24,
     allySpeed: 112,
-    enemySpeed: 58,
     range: 50,
     cdAlly: 1.15,
     cdEnemy: 1.4,
@@ -79,7 +75,6 @@ export const CLASS_STATS: Record<
     speedLabel: '이속 빠름',
     maxHp: 22,
     allySpeed: 62,
-    enemySpeed: 34,
     range: 38,
     cdAlly: 1,
     cdEnemy: 1.25,
@@ -95,7 +90,6 @@ export const CLASS_STATS: Record<
     speedLabel: '이속 보통',
     maxHp: 10,
     allySpeed: 48,
-    enemySpeed: 27,
     range: 355,
     cdAlly: 2.1,
     cdEnemy: 2.5,
@@ -111,7 +105,6 @@ export const CLASS_STATS: Record<
     speedLabel: '이속 느림',
     maxHp: 16,
     allySpeed: 24,
-    enemySpeed: 16,
     range: 336,
     cdAlly: 4.56,
     cdEnemy: 5.04,
