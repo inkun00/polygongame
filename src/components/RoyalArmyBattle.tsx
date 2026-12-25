@@ -20,7 +20,7 @@ import { KingSprite } from './KingSprite';
 
 import {
   CLASS_STATS, FIELD_W, FIELD_CENTER, KING_LINE_X, ENEMY_GOAL_X, createGuards,
-  guardTarget, getCounterMultiplier, isBow, type UnitClass,
+  GUARD_DAMAGE, guardTarget, getCounterMultiplier, isBow, type UnitClass,
 } from '../game/battleRules';
 import { createBattleTiles, diagonalError, edgeKey, type BattlePolygonTile } from '../game/battleCards';
 import { SOLO_OPENING, soloDifficulty, soloMarchSpeed, soloReinforcements } from '../game/soloBattle';
@@ -1620,7 +1620,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           id: ++projUid, kind: 'arrow', team: guard.team, sourceClass: 'archer', guardSlot: guard.slot,
           startX: dark ? FIELD_W - post.inward : post.inward, startY: post.y - post.size / 2,
           targetX: target.x, targetY: target.y, targetId: target.id,
-          t: 0, duration: 0.5, arcHeight: 23, baseDmg: st.baseDmg, aoeRadius: 0,
+          t: 0, duration: 0.5, arcHeight: 23, baseDmg: GUARD_DAMAGE, aoeRadius: 0,
         });
       }
 

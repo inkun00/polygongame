@@ -124,6 +124,8 @@ export function getCounterMultiplier(attacker: UnitClass, defender: UnitClass): 
 type Team = 'ally' | 'enemy';
 
 // Guards share the wall's health. They never join the marching army.
+export const GUARD_DAMAGE = CLASS_STATS.archer.baseDmg * 2;
+
 export function createGuards() {
   return (['ally', 'enemy'] as const).flatMap(team =>
     [0, 1, 2].map(slot => ({ team, slot, cooldown: 0 }))

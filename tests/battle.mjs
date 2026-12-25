@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CLASS_STATS, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget } from '../src/game/battleRules.ts';
+import { CLASS_STATS, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget, GUARD_DAMAGE } from '../src/game/battleRules.ts';
 import { createBattleTiles, diagonalError, edgeKey } from '../src/game/battleCards.ts';
 import { guardPost } from '../src/game/castleGate.ts';
 import { SOLO_OPENING, soloDifficulty, soloReinforcements, soloMarchSpeed } from '../src/game/soloBattle.ts';
@@ -56,6 +56,9 @@ for (const type of units) {
 }
 console.log('PASS 솔로 증원과 상성 대응, 후반 난이도 상한');
 const guards = createGuards();
+assert.equal(archer.baseDmg, 1.4);
+assert.equal(longbow.baseDmg, 2.1);
+assert.equal(GUARD_DAMAGE, 2 * archer.baseDmg);
 for (const team of ['ally', 'enemy']) {
   const posts = guards.filter(g => g.team === team);
   assert.deepEqual(posts.map(g => g.slot), [0, 1, 2]);
