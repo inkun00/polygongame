@@ -12,34 +12,17 @@ import {
   type P2PConnectionState,
 } from '../game/battleP2P';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
-import { createGateRenderer } from '../game/castleGate';
+import { createGateRenderer, guardPost } from '../game/castleGate';
 import { WebGLStagePresenter } from '../game/webglRenderer';
 import { ComboHitOverlay } from './ComboHitOverlay';
 import { GameIcon } from './GameIcon';
 import { KingSprite } from './KingSprite';
 
-export type UnitClass = 'spearman' | 'archer' | 'cavalry' | 'artillery';
-
-interface ShortQuizSpec {
-  prompt: string;
-  answer: string[]; // ordered character/digit tokens
-  unitSuffix?: string;
-  choices: string[]; // 8 clickable chips including answer tokens
-  hint: string;
-}
-
-interface BattlePolygonTile {
-  id: string;
-  kind: 'diagonal' | 'quiz';
-  sides: 4 | 5 | 6;
-  unitClass: UnitClass;
-  name: string;
-  diagonalsTotal: number;
-  summonCount: number;
-  theme: 'blue' | 'green' | 'purple' | 'gold';
-  cleared: boolean;
-  quiz?: ShortQuizSpec;
-}
+import {
+  CLASS_STATS, FIELD_W, FIELD_CENTER, KING_LINE_X, ENEMY_GOAL_X, createGuards,
+  guardTarget, getCounterMultiplier, isBow, type UnitClass,
+} from '../game/battleRules';
+import { createBattleTiles, diagonalError, edgeKey, type BattlePolygonTile } from '../game/battleCards';
 
 interface Soldier {
   id: number;
@@ -78,6 +61,7 @@ interface Projectile {
   team: 'ally' | 'enemy';
   kind: 'arrow' | 'cannonball';
   sourceClass: UnitClass;
+  guardSlot?: number;
   startX: number;
   startY: number;
   targetX: number;
@@ -159,11 +143,7 @@ interface WallDebris {
   maxLife: number;
 }
 
-// 2x Wide Horizontal Scrollable Medieval Battlefield (2800 x 440, Left Royal Castle <-> Right Enemy Fortress!)
-const FIELD_W = 2800;
 const FIELD_H = 440;
-const KING_LINE_X = 212;
-const ENEMY_GOAL_X = FIELD_W - 212;
 const LANE_MIN_Y = 150;
 const LANE_MAX_Y = 314;
 const DEATH_DURATION = 1.1;
@@ -176,99 +156,8 @@ const PVP_WALL_HP = 160;
 const WALL_COLLAPSE_SECONDS = 1.45;
 const getSoloEnemyWallMaxHp = (stageNum: number) => 120 + (stageNum - 1) * 45;
 
-// Real Age of Empires II / Total War inspired 4-class stats & counter matrix!
-const CLASS_STATS: Record<
-  UnitClass,
-  {
-    label: string;
-    icon: string;
-    speedLabel: string;
-    maxHp: number;
-    allySpeed: number;
-    enemySpeed: number;
-    range: number;
-    cdAlly: number;
-    cdEnemy: number;
-    windup: number;
-    baseDmg: number;
-    drawSize: number;
-    strongVs: UnitClass[];
-    counterMult: number;
-  }
-> = {
-  spearman: {
-    label: '창병',
-    icon: '🛡️',
-    speedLabel: '이속 보통',
-    maxHp: 20,
-    allySpeed: 46,
-    enemySpeed: 26,
-    range: 48,
-    cdAlly: 1.2,
-    cdEnemy: 1.45,
-    windup: 0.28,
-    baseDmg: 1.5,
-    drawSize: 58,
-    strongVs: ['cavalry'],
-    counterMult: 2.2,
-  },
-  archer: {
-    label: '궁병',
-    icon: '🏹',
-    speedLabel: '이속 빠름',
-    maxHp: 12,
-    allySpeed: 70,
-    enemySpeed: 38,
-    range: 215,
-    cdAlly: 1.35,
-    cdEnemy: 1.65,
-    windup: 0.34,
-    baseDmg: 1.4,
-    drawSize: 56,
-    strongVs: ['spearman'],
-    counterMult: 1.75,
-  },
-  cavalry: {
-    label: '기병',
-    icon: '🐎',
-    speedLabel: '이속 최속',
-    maxHp: 24,
-    allySpeed: 112,
-    enemySpeed: 58,
-    range: 50,
-    cdAlly: 1.15,
-    cdEnemy: 1.4,
-    windup: 0.24,
-    baseDmg: 1.8,
-    drawSize: 68,
-    strongVs: ['archer', 'artillery'],
-    counterMult: 2.0,
-  },
-  artillery: {
-    label: '포병',
-    icon: '💣',
-    speedLabel: '이속 느림',
-    maxHp: 16,
-    allySpeed: 24,
-    enemySpeed: 16,
-    range: 280,
-    cdAlly: 3.8,   // Longer siege reload interval!
-    cdEnemy: 4.2,  // Longer enemy siege reload interval!
-    windup: 0.55,
-    baseDmg: 2.6,
-    drawSize: 68,
-    strongVs: ['spearman', 'archer'],
-    counterMult: 1.85,
-  },
-};
-
-function getCounterMultiplier(attacker: UnitClass, defender: UnitClass): number {
-  const st = CLASS_STATS[attacker];
-  return st.strongVs.includes(defender) ? st.counterMult : 1.0;
-}
-
 /**
- * Walkable vertical corridor [minY, maxY] across the 2x wide 2800x440 horizontal cobblestone causeway:
+ * Walkable vertical corridor [minY, maxY] across the horizontal cobblestone causeway:
  * - Left Royal Castle Gate opening (x < 245): y in [176, 286]
  * - Right Dark Fortress Gate opening (x > FIELD_W - 245): y in [176, 286]
  * - Main cobblestone battle road & arched stone bridges elsewhere: y in [150, 314]
@@ -285,154 +174,8 @@ function getWalkableYBounds(x: number): [number, number] {
   return [LANE_MIN_Y, LANE_MAX_Y];
 }
 
-let tileUid = 0;
 let unitUid = 0;
 let projUid = 0;
-
-// Polygon problem type directly determines which of the 4 military classes spawns!
-const POLY_SPECS: Array<{
-  sides: 4 | 5 | 6;
-  unitClass: UnitClass;
-  name: string;
-  diagonalsTotal: number;
-  summonCount: number;
-  theme: BattlePolygonTile['theme'];
-}> = [
-  { sides: 4, unitClass: 'spearman', name: '사각형', diagonalsTotal: 2, summonCount: 4, theme: 'blue' },
-  { sides: 5, unitClass: 'archer', name: '오각형', diagonalsTotal: 5, summonCount: 5, theme: 'green' },
-  { sides: 6, unitClass: 'cavalry', name: '육각형', diagonalsTotal: 9, summonCount: 6, theme: 'purple' },
-  { sides: 4, unitClass: 'artillery', name: '정사각형 포대', diagonalsTotal: 2, summonCount: 4, theme: 'gold' },
-];
-
-const SHORT_QUIZ_BANK: ShortQuizSpec[] = [
-  {
-    prompt: '변의 길이와 각의 크기가 모두 같은 다각형을 무엇이라 할까요?',
-    answer: ['정', '다', '각', '형'],
-    choices: ['정', '다', '각', '형', '삼', '사', '대', '변'],
-    hint: '모든 변과 각이 같은 도형은 "정다각형"이에요!',
-  },
-  {
-    prompt: '정오각형(각의 합 540°)의 한 각의 크기는 몇 도(°)인가요?',
-    answer: ['1', '0', '8'],
-    unitSuffix: '°',
-    choices: ['1', '0', '8', '2', '6', '9', '5', '4'],
-    hint: '정오각형은 540° ÷ 5 = 108°예요!',
-  },
-  {
-    prompt: '정육각형(각의 합 720°)의 한 각의 크기는 몇 도(°)인가요?',
-    answer: ['1', '2', '0'],
-    unitSuffix: '°',
-    choices: ['1', '2', '0', '8', '6', '9', '5', '4'],
-    hint: '정육각형은 720° ÷ 6 = 120°예요!',
-  },
-  {
-    prompt: '육각형의 한 꼭짓점에서 그을 수 있는 대각선은 몇 개인가요?',
-    answer: ['3'],
-    unitSuffix: '개',
-    choices: ['2', '3', '4', '5', '6', '9', '1', '0'],
-    hint: '자신과 이웃한 2개를 뺀 6 - 3 = 3개예요!',
-  },
-  {
-    prompt: '팔각형의 변은 모두 몇 개인가요?',
-    answer: ['8'],
-    unitSuffix: '개',
-    choices: ['5', '6', '7', '8', '9', '10', '4', '3'],
-    hint: '팔(8)각형은 변이 8개예요!',
-  },
-  {
-    prompt: '대각선을 하나도 그을 수 없는(0개) 다각형은?',
-    answer: ['삼', '각', '형'],
-    choices: ['삼', '사', '오', '육', '각', '형', '정', '원'],
-    hint: '이웃하지 않은 꼭짓점이 없는 도형은 "삼각형"이에요!',
-  },
-  {
-    prompt: '정사각형 한 변의 길이가 6cm일 때 둘레는 몇 cm인가요?',
-    answer: ['2', '4'],
-    unitSuffix: 'cm',
-    choices: ['1', '2', '3', '4', '6', '8', '0', '5'],
-    hint: '6cm × 4변 = 24cm예요!',
-  },
-  {
-    prompt: '오각형의 대각선은 모두 몇 개인가요?',
-    answer: ['5'],
-    unitSuffix: '개',
-    choices: ['2', '3', '4', '5', '6', '7', '9', '0'],
-    hint: '오각형은 별 모양으로 대각선이 5개 그려져요!',
-  },
-  {
-    prompt: '다각형에서 이웃하지 않은 두 꼭짓점을 이은 선분은?',
-    answer: ['대', '각', '선'],
-    choices: ['대', '각', '선', '변', '점', '정', '육', '형'],
-    hint: '이웃하지 않은 두 꼭짓점을 이은 선분은 "대각선"이에요!',
-  },
-  {
-    prompt: '정육각형의 둘레가 42cm일 때 한 변의 길이는 몇 cm인가요?',
-    answer: ['7'],
-    unitSuffix: 'cm',
-    choices: ['5', '6', '7', '8', '9', '4', '3', '2'],
-    hint: '42 ÷ 6 = 7cm예요!',
-  },
-  {
-    prompt: '칠각형의 꼭짓점은 모두 몇 개인가요?',
-    answer: ['7'],
-    unitSuffix: '개',
-    choices: ['5', '6', '7', '8', '9', '4', '3', '10'],
-    hint: '칠(7)각형은 꼭짓점이 7개예요!',
-  },
-  {
-    prompt: '두 대각선이 서로 수직이고 길이가 같은 평행사변형은?',
-    answer: ['정', '사', '각', '형'],
-    choices: ['정', '사', '각', '형', '직', '마', '름', '모'],
-    hint: '두 대각선의 길이가 같고 서로 수직인 평행사변형은 "정사각형"이에요!',
-  },
-];
-
-function createBattleTiles(): BattlePolygonTile[] {
-  // 4 diagonal-drawing polygon cards + 4 short-answer polygon quiz cards!
-  const quizPool = [...SHORT_QUIZ_BANK];
-  for (let i = quizPool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [quizPool[i], quizPool[j]] = [quizPool[j], quizPool[i]];
-  }
-  const items: BattlePolygonTile[] = [];
-  for (let i = 0; i < 4; i++) {
-    const sp = POLY_SPECS[i];
-    items.push({
-      id: `bp-${++tileUid}`,
-      kind: 'diagonal',
-      sides: sp.sides,
-      unitClass: sp.unitClass,
-      name: sp.name,
-      diagonalsTotal: sp.diagonalsTotal,
-      summonCount: sp.summonCount,
-      theme: sp.theme,
-      cleared: false,
-    });
-    const q = quizPool[i % quizPool.length];
-    const shuffledChoices = [...q.choices];
-    for (let k = shuffledChoices.length - 1; k > 0; k--) {
-      const m = Math.floor(Math.random() * (k + 1));
-      [shuffledChoices[k], shuffledChoices[m]] = [shuffledChoices[m], shuffledChoices[k]];
-    }
-    items.push({
-      id: `bp-${++tileUid}`,
-      kind: 'quiz',
-      sides: sp.sides,
-      unitClass: sp.unitClass,
-      name: '단답 퀴즈',
-      diagonalsTotal: q.answer.length,
-      summonCount: sp.summonCount,
-      theme: sp.theme,
-      cleared: false,
-      quiz: { ...q, choices: shuffledChoices },
-    });
-  }
-  for (let i = items.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [items[i], items[j]] = [items[j], items[i]];
-  }
-  return items;
-}
 
 function regularPolyVertices(sides: number, cx: number, cy: number, r: number, diamond = false): Array<{ x: number; y: number }> {
   const rotDeg = sides === 4 ? (diamond ? -90 : -45) : -90;
@@ -444,15 +187,6 @@ function regularPolyVertices(sides: number, cx: number, cy: number, r: number, d
   return verts;
 }
 
-function isAdjacentVertex(a: number, b: number, sides: number): boolean {
-  const diff = Math.abs(a - b);
-  return diff === 1 || diff === sides - 1;
-}
-
-function edgeKey(a: number, b: number): string {
-  return a < b ? `${a}-${b}` : `${b}-${a}`;
-}
-
 interface RoyalArmyBattleProps {
   balance: number;
   onNeedCoins: () => void;
@@ -462,6 +196,7 @@ interface RoyalArmyBattleProps {
   onMistake: (msg: string) => void;
 }
 
+const UNIT_CLASSES = Object.keys(CLASS_STATS) as UnitClass[];
 const STAGE_ENEMY_WAVES = [14, 18, 22, 26, 30];
 const PVP_BREAKTHROUGH_GOAL = 5;
 
@@ -488,12 +223,15 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const [p2pDetail, setP2pDetail] = useState('');
   const [codeCopied, setCodeCopied] = useState(false);
 
+  const batchRef = useRef(0);
+  const [showStats, setShowStats] = useState(false);
   const [tiles, setTiles] = useState<BattlePolygonTile[]>(() => createBattleTiles());
   const [activeTileId, setActiveTileId] = useState<string | null>(null);
   const [drawnEdges, setDrawnEdges] = useState<string[]>([]);
   const [quizPicked, setQuizPicked] = useState<string[]>([]);
   const [refillSec, setRefillSec] = useState(0);
   const [selectedVertex, setSelectedVertex] = useState<number | null>(null);
+  const dragStart = useRef<number | null>(null);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
 
   const [score, setScore] = useState(0);
@@ -520,6 +258,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const matchModeRef = useRef<BattleMatchMode>('lobby');
   const unitsRef = useRef<Soldier[]>([]);
   const projectilesRef = useRef<Projectile[]>([]);
+  const guardsRef = useRef(createGuards());
   const sparksRef = useRef<ClashSpark[]>([]);
   const slashesRef = useRef<SlashArc[]>([]);
   const ringsRef = useRef<ShockRing[]>([]);
@@ -710,7 +449,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   };
 
   const spawnGuests = (unitClass: UnitClass, count: number) => {
-    const sxBase = ENEMY_GOAL_X - 38;
+    const sxBase = FIELD_W - 238;
     const [minY, maxY] = getWalkableYBounds(sxBase);
     const span = maxY - minY - 36;
     for (let i = 0; i < count; i++) {
@@ -722,6 +461,22 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       ringsRef.current.push({ x: sx, y: sy, life: 0, maxLife: 0.42, maxR: 36, color: '#fb7185' });
     }
     shakeRef.current = 0.18;
+  };
+
+  // Keep the opening skirmish near the camera as the road grows.
+  const soloFormation = (offset: number): Soldier[] => {
+    const ranks: UnitClass[] = ['spearman', 'cavalry', 'swordsman', 'archer', 'spearman', 'cavalry', 'longbow', 'artillery'];
+    const troops = ranks.map((type, i) => makeSoldier(
+      'enemy', type, FIELD_CENTER + offset + Math.floor(i / 3) * 110 + (Math.random() - 0.5) * 28,
+      175 + (i % 3) * 56 + (Math.random() - 0.5) * 14
+    ));
+    troops.push(
+      makeSoldier('ally', 'spearman', FIELD_CENTER - 240, 188),
+      makeSoldier('ally', 'swordsman', FIELD_CENTER - 240, 268),
+      makeSoldier('ally', 'archer', FIELD_CENTER - 320, 228),
+      makeSoldier('ally', 'cavalry', FIELD_CENTER - 160, 228)
+    );
+    return troops;
   };
 
   const resetBattlefield = (nextMode: Exclude<BattleMatchMode, 'lobby'>) => {
@@ -766,8 +521,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setQuizPicked([]);
     setSelectedVertex(null);
     setDragPos(null);
+    batchRef.current = 0;
+    setShowStats(false);
     setTiles(createBattleTiles());
     projectilesRef.current = [];
+    guardsRef.current = createGuards();
     sparksRef.current = [];
     slashesRef.current = [];
     ringsRef.current = [];
@@ -777,30 +535,19 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     dmgTextsRef.current = [];
 
     if (nextMode === 'solo') {
-      const initial: Soldier[] = [];
-      const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
-      for (let i = 0; i < enemyClasses.length; i++) {
-        const ex = 1460 + Math.floor(i / 3) * 110 + (Math.random() - 0.5) * 28;
-        const ey = 175 + (i % 3) * 56 + (Math.random() - 0.5) * 14;
-        initial.push(makeSoldier('enemy', enemyClasses[i], ex, ey, false));
-      }
-      initial.push(makeSoldier('ally', 'spearman', 1160, 188, false));
-      initial.push(makeSoldier('ally', 'spearman', 1160, 268, false));
-      initial.push(makeSoldier('ally', 'archer', 1080, 228, false));
-      initial.push(makeSoldier('ally', 'cavalry', 1240, 228, false));
-      unitsRef.current = initial;
+      unitsRef.current = soloFormation(60);
       enemiesRemainingToSpawnRef.current = STAGE_ENEMY_WAVES[0];
       setAllyCount(4);
       setEnemyCount(8 + STAGE_ENEMY_WAVES[0]);
     } else if (nextMode === 'pvp_host') {
-      // Symmetrical 1:1 PvP opening vanguard across the 2800px battlefield
+      // Symmetrical 1:1 PvP opening vanguard around the central road
       const initial: Soldier[] = [
-        makeSoldier('ally', 'spearman', 1140, 188, true),
-        makeSoldier('ally', 'spearman', 1140, 268, true),
-        makeSoldier('ally', 'archer', 1050, 228, true),
-        makeSoldier('enemy', 'spearman', FIELD_W - 1140, 188, true),
-        makeSoldier('enemy', 'spearman', FIELD_W - 1140, 268, true),
-        makeSoldier('enemy', 'archer', FIELD_W - 1050, 228, true),
+        makeSoldier('ally', 'spearman', FIELD_CENTER - 260, 188, true),
+        makeSoldier('ally', 'spearman', FIELD_CENTER - 260, 268, true),
+        makeSoldier('ally', 'archer', FIELD_CENTER - 350, 228, true),
+        makeSoldier('enemy', 'spearman', FIELD_CENTER + 260, 188, true),
+        makeSoldier('enemy', 'spearman', FIELD_CENTER + 260, 268, true),
+        makeSoldier('enemy', 'archer', FIELD_CENTER + 350, 228, true),
       ];
       unitsRef.current = initial;
       enemiesRemainingToSpawnRef.current = 0;
@@ -852,21 +599,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         deathDustSpawned: false,
       };
     });
-    projectilesRef.current = snap.projectiles.map((np) => ({
-      id: np.id,
-      team: np.team,
-      kind: np.kind,
-      sourceClass: np.kind === 'cannonball' ? 'artillery' : 'archer',
-      startX: np.startX,
-      startY: np.startY,
-      targetX: np.targetX,
-      targetY: np.targetY,
-      targetId: null,
-      t: np.t,
-      duration: 1,
-      arcHeight: np.arcHeight,
-      baseDmg: 0,
-      aoeRadius: 0,
+    projectilesRef.current = snap.projectiles.map(np => ({
+      ...np, targetId: null, duration: 1, baseDmg: 0, aoeRadius: 0,
     }));
     // Only the host awards combat points. Mirror its result and siege feedback.
     setScore(snap.guestScore);
@@ -1074,49 +808,48 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     const avgX =
       allies.length && enemies.length
         ? (Math.max(...allies.map((a) => a.x)) + Math.min(...enemies.map((e) => e.x))) * 0.5
-        : FIELD_W * 0.42;
+        : allies.length ? Math.max(...allies.map(a => a.x))
+        : enemies.length ? Math.min(...enemies.map(e => e.x)) : FIELD_CENTER;
     scrollToX(avgX);
   };
 
-  // Scroll to active frontline when entering a match on the 4x 5600px battlefield
+  // Scroll to active frontline when entering a match
   useEffect(() => {
     if (matchMode === 'lobby') return;
-    if (scrollWrapRef.current) {
-      const el = scrollWrapRef.current;
-      el.scrollLeft = Math.max(0, FIELD_W * 0.48 - el.clientWidth * 0.5);
-    }
+    const el = scrollWrapRef.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    el.scrollLeft = FIELD_CENTER - width / 2;
+    const observer = new ResizeObserver(() => {
+      if (width === el.clientWidth) return;
+      const atRight = el.scrollLeft + width >= FIELD_W - 1;
+      if (el.scrollLeft > 0) el.scrollLeft = atRight ? FIELD_W : el.scrollLeft + (width - el.clientWidth) / 2;
+      width = el.clientWidth;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [matchMode]);
 
-  // 60 FPS WebGL2 4x Ultra-Wide Horizontal Left <-> Right Battle Engine!
+  // 60 FPS WebGL2 Horizontal Left <-> Right Battle Engine!
   useEffect(() => {
     if (matchMode === 'lobby') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = 1; // Keep 5600px within GPU MAX_TEXTURE_SIZE cleanly on all devices
+    const dpr = 1; // Keep the battlefield texture below 4096 pixels.
     const webgl = new WebGLStagePresenter(canvas, FIELD_W, FIELD_H, 'battle', dpr);
     const ctx = webgl.drawCtx;
 
-    const moveSheets: Record<UnitClass, HTMLImageElement> = {
-      spearman: new Image(),
-      archer: new Image(),
-      cavalry: new Image(),
-      artillery: new Image(),
+    const loadSheets = (action: 'move' | 'combat') => {
+      const images = {} as Record<UnitClass, HTMLImageElement>;
+      for (const unit of UNIT_CLASSES) {
+        const img = new Image();
+        img.src = `/assets/unit-${unit}-${action}-sheet.webp`;
+        images[unit] = img;
+      }
+      return images;
     };
-    const combatSheets: Record<UnitClass, HTMLImageElement> = {
-      spearman: new Image(),
-      archer: new Image(),
-      cavalry: new Image(),
-      artillery: new Image(),
-    };
-    moveSheets.spearman.src = '/assets/unit-spearman-move-sheet.webp';
-    moveSheets.archer.src = '/assets/unit-archer-move-sheet.webp';
-    moveSheets.cavalry.src = '/assets/unit-cavalry-move-sheet.webp';
-    moveSheets.artillery.src = '/assets/unit-artillery-move-sheet.webp';
-
-    combatSheets.spearman.src = '/assets/unit-spearman-combat-sheet.webp';
-    combatSheets.archer.src = '/assets/unit-archer-combat-sheet.webp';
-    combatSheets.cavalry.src = '/assets/unit-cavalry-combat-sheet.webp';
-    combatSheets.artillery.src = '/assets/unit-artillery-combat-sheet.webp';
+    const moveSheets = loadSheets('move');
+    const combatSheets = loadSheets('combat');
 
     const wallBot = 316;
     const drawAllyGate = createGateRenderer(false, KING_LINE_X, wallBot);
@@ -1294,7 +1027,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         if (s.windupTimer > 0) {
           const p = 1 - Math.max(0, Math.min(1, s.windupTimer / st.windup));
           frameIdx = p < 0.45 ? 0 : 1;
-          if (s.unitClass === 'spearman' || s.unitClass === 'cavalry') {
+          if (s.unitClass === 'spearman' || s.unitClass === 'cavalry' || s.unitClass === 'swordsman') {
             lungeX = -s.aimX * 4 * p;
             lungeY = -s.aimY * 4 * p;
           }
@@ -1306,7 +1039,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           if (s.unitClass === 'artillery') {
             lungeX = -s.aimX * 9 * surge;
             lungeY = -s.aimY * 9 * surge;
-          } else if (s.unitClass === 'archer') {
+          } else if (isBow(s.unitClass)) {
             lungeX = -s.aimX * 3 * (1 - p);
             lungeY = -s.aimY * 3 * (1 - p);
           } else {
@@ -1324,17 +1057,17 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         const fps =
           s.unitClass === 'cavalry'
             ? 0.0125
-            : s.unitClass === 'archer'
+            : isBow(s.unitClass)
               ? 0.0096
-              : s.unitClass === 'spearman'
+              : s.unitClass !== 'artillery'
                 ? 0.0068
                 : 0.0046;
         const bounce =
           s.unitClass === 'cavalry'
             ? 3.8
-            : s.unitClass === 'archer'
+            : isBow(s.unitClass)
               ? 2.2
-              : s.unitClass === 'spearman'
+              : s.unitClass !== 'artillery'
                 ? 1.6
                 : 0.9;
         frameIdx = Math.floor(now * fps + s.stridePhase) % 4;
@@ -1455,6 +1188,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       const timeScale = isPvpHost || isPvpGuest ? 1 : drawingRef.current ? 0.3 : 1;
       const dt = rawDt * timeScale;
       const dt60 = rawDt * 60;
+      const viewportH = scrollWrapRef.current?.clientHeight ?? FIELD_H;
+      const crop = Math.max(0, (FIELD_H - viewportH) / 2);
 
       if (fieldWrapRef.current) {
         if (shakeRef.current > 0) {
@@ -1490,7 +1225,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           enemySpawnTick = 0;
           const batch = Math.min(2, enemiesRemainingToSpawnRef.current);
           enemiesRemainingToSpawnRef.current -= batch;
-          const pool: UnitClass[] = ['spearman', 'archer', 'cavalry', 'spearman', 'artillery'];
+          const pool = UNIT_CLASSES;
           for (let i = 0; i < batch; i++) {
             const cls = pool[Math.floor(Math.random() * pool.length)];
             const sy = FIELD_H * 0.5 + (Math.random() - 0.5) * 76;
@@ -1579,7 +1314,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               u.strikeTimer = u.unitClass === 'artillery' ? 0.36 : 0.28;
               if (u.unitClass === 'artillery') u.recoilTimer = 0.72;
 
-              if (u.unitClass === 'archer' || u.unitClass === 'artillery') {
+              if (isBow(u.unitClass) || u.unitClass === 'artillery') {
                 const isCannon = u.unitClass === 'artillery';
                 const dist = Math.max(40, Math.abs(wallX - u.x));
                 projectilesRef.current.push({
@@ -1594,7 +1329,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                   targetId: wallTargetId,
                   t: 0,
                   duration: isCannon ? Math.max(0.45, dist / 270) : Math.max(0.26, dist / 390),
-                  arcHeight: isCannon ? 68 : 34,
+                  arcHeight: isCannon ? 68 : u.unitClass === 'longbow' ? 58 : 34,
                   baseDmg: st.baseDmg,
                   aoeRadius: isCannon ? 70 : 0,
                 });
@@ -1651,7 +1386,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               u.recoilTimer = 0.72;
             }
 
-            if (u.unitClass === 'archer' || u.unitClass === 'artillery') {
+            if (isBow(u.unitClass) || u.unitClass === 'artillery') {
               const isCannon = u.unitClass === 'artillery';
               const dist = Math.hypot(target.x - u.x, target.y - u.y);
               projectilesRef.current.push({
@@ -1666,7 +1401,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 targetId: target.id,
                 t: 0,
                 duration: isCannon ? Math.max(0.45, dist / 270) : Math.max(0.26, dist / 390),
-                arcHeight: isCannon ? 68 : 34,
+                arcHeight: isCannon ? 68 : u.unitClass === 'longbow' ? 58 : 34,
                 baseDmg: st.baseDmg,
                 aoeRadius: isCannon ? 70 : 0,
               });
@@ -1819,7 +1554,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         }
 
         const dustChance =
-          u.unitClass === 'cavalry' ? 0.58 : u.unitClass === 'archer' ? 0.34 : u.unitClass === 'spearman' ? 0.24 : 0.14;
+          u.unitClass === 'cavalry' ? 0.58 : isBow(u.unitClass) ? 0.34 : u.unitClass !== 'artillery' ? 0.24 : 0.14;
         if (emitMarchDust && Math.hypot(u.vx, u.vy) > 10 && Math.random() < dustChance) {
           spawnDust(u.x, u.y, u.unitClass === 'cavalry' ? 2 : 1);
         }
@@ -1869,6 +1604,25 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             }
           }
         }
+      }
+
+      // Only the host (or solo simulation) may fire the six stationary bows.
+      for (const guard of guardsRef.current) {
+        const dark = guard.team === 'enemy';
+        const hp = dark ? enemyWallHpRef.current : allyWallHpRef.current;
+        guard.cooldown -= dt;
+        if (guard.cooldown > 0 || wallCollapseRef.current) continue;
+        const target = guardTarget(guard.team, hp, units);
+        if (!target) continue;
+        const post = guardPost(dark, guard.slot, crop);
+        const st = CLASS_STATS.archer;
+        guard.cooldown = dark && !isPvpHost ? st.cdEnemy : st.cdAlly;
+        projectilesRef.current.push({
+          id: ++projUid, kind: 'arrow', team: guard.team, sourceClass: 'archer', guardSlot: guard.slot,
+          startX: dark ? FIELD_W - post.inward : post.inward, startY: post.y - post.size / 2,
+          targetX: target.x, targetY: target.y, targetId: target.id,
+          t: 0, duration: 0.5, arcHeight: 23, baseDmg: st.baseDmg, aoeRadius: 0,
+        });
       }
 
       // Step arcing projectiles (Arrows & AoE Cannonballs)
@@ -2016,19 +1770,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               setEnemyWallHp(nextEnemyMax);
               setEnemyWallMaxHp(nextEnemyMax);
 
-              const nextWave: Soldier[] = [];
-              const enemyClasses: UnitClass[] = ['spearman', 'cavalry', 'spearman', 'archer', 'archer', 'spearman', 'cavalry', 'artillery'];
-              for (let k = 0; k < enemyClasses.length; k++) {
-                const ex = 1540 + Math.floor(k / 3) * 110 + (Math.random() - 0.5) * 28;
-                const ey = 175 + (k % 3) * 56 + (Math.random() - 0.5) * 12;
-                nextWave.push(makeSoldier('enemy', enemyClasses[k], ex, ey));
-              }
-              nextWave.push(makeSoldier('ally', 'spearman', 1160, 188));
-              nextWave.push(makeSoldier('ally', 'spearman', 1160, 268));
-              nextWave.push(makeSoldier('ally', 'archer', 1080, 228));
-              nextWave.push(makeSoldier('ally', 'cavalry', 1240, 228));
-              unitsRef.current = nextWave;
+              unitsRef.current = soloFormation(140);
               projectilesRef.current = [];
+              guardsRef.current = createGuards();
               wallDebrisRef.current = [];
               enemiesRemainingToSpawnRef.current = 14 + (nextSt - 1) * 4;
               if (refillTimerRef.current) {
@@ -2036,10 +1780,12 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 refillTimerRef.current = null;
               }
               setRefillSec(0);
+              batchRef.current = 0;
+              setShowStats(false);
               setTiles(createBattleTiles());
               if (scrollWrapRef.current) {
                 const el = scrollWrapRef.current;
-                el.scrollLeft = Math.max(0, FIELD_W * 0.48 - el.clientWidth * 0.5);
+                el.scrollLeft = Math.max(0, FIELD_CENTER - el.clientWidth * 0.5);
               }
             }
           }
@@ -2095,6 +1841,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 id: p.id,
                 team: p.team,
                 kind: p.kind,
+                sourceClass: p.sourceClass,
+                guardSlot: p.guardSlot,
                 startX: Math.round(p.startX),
                 startY: Math.round(p.startY),
                 targetX: Math.round(p.targetX),
@@ -2305,14 +2053,34 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         rightCollapseT
       );
 
-      // The centered battlefield is cropped vertically on shorter displays.
-      const viewportH = scrollWrapRef.current?.clientHeight ?? FIELD_H;
-      const crop = Math.max(0, (FIELD_H - viewportH) / 2);
+      const guardSheet = combatSheets.archer;
+      if (guardSheet.complete && guardSheet.naturalWidth) {
+        for (const guard of guardsRef.current) {
+          const dark = guard.team === 'enemy';
+          if ((dark ? enemyWallHpRef.current : allyWallHpRef.current) <= 0) continue;
+          const post = guardPost(dark, guard.slot, crop);
+          const shot = projectilesRef.current.find(p => p.team === guard.team && p.guardSlot === guard.slot);
+          const frame = shot ? (shot.t < 0.5 ? 2 : 3) : 0;
+          ctx.save();
+          ctx.translate(dark ? FIELD_W - post.inward : post.inward, post.y);
+          if (dark) {
+            ctx.scale(-1, 1);
+            ctx.filter = 'sepia(0.55) hue-rotate(-52deg) saturate(2.5) brightness(0.86) contrast(1.12)';
+          }
+          ctx.fillStyle = '#24141088';
+          ctx.beginPath();
+          ctx.ellipse(0, -1, post.size * 0.25, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.drawImage(guardSheet, frame * 256, 0, 256, 256, -post.size / 2, -post.size, post.size, post.size);
+          ctx.restore();
+        }
+      }
+
       const drawWallHpBar = (wx: number, hp: number, maxHp: number, label: string, color: string, flash: number) => {
         const bw = 116;
         const bh = 12;
         // Move to the tower, below the king's feet on the shortest screens.
-        const by = crop > 100 ? 249 : Math.round(24 + crop);
+        const by = crop > 66 ? 249 : Math.round(24 + crop);
         if (crop > 6) wx += wx < FIELD_W / 2 ? -110 : 110;
         const bx = wx - bw / 2;
         ctx.save();
@@ -2383,9 +2151,17 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
       // Projectiles (Arcing Arrows & Explosive Cannonballs)
       for (const pr of projectilesRef.current) {
+        // Each player can see a different crop of the same parapet.
+        let { startX, startY } = pr;
+        if (pr.guardSlot !== undefined) {
+          const dark = pr.team === 'enemy';
+          const post = guardPost(dark, pr.guardSlot, crop);
+          startX = dark ? FIELD_W - post.inward : post.inward;
+          startY = post.y - post.size / 2;
+        }
         const t = Math.max(0, Math.min(1, pr.t));
-        const px = pr.startX + (pr.targetX - pr.startX) * t;
-        const groundY = pr.startY + (pr.targetY - pr.startY) * t;
+        const px = startX + (pr.targetX - startX) * t;
+        const groundY = startY + (pr.targetY - startY) * t;
         const arc = Math.sin(t * Math.PI) * pr.arcHeight;
         const py = groundY - arc;
 
@@ -2404,15 +2180,15 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           ctx.stroke();
         } else {
           const prevT = Math.max(0, t - 0.08);
-          const prevX = pr.startX + (pr.targetX - pr.startX) * prevT;
-          const prevY = pr.startY + (pr.targetY - pr.startY) * prevT - Math.sin(prevT * Math.PI) * pr.arcHeight;
+          const prevX = startX + (pr.targetX - startX) * prevT;
+          const prevY = startY + (pr.targetY - startY) * prevT - Math.sin(prevT * Math.PI) * pr.arcHeight;
           const ang = Math.atan2(py - prevY, px - prevX);
           ctx.translate(px, py);
           ctx.rotate(ang);
           ctx.strokeStyle = pr.team === 'ally' ? '#fef08a' : '#fda4af';
           ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.moveTo(-11, 0);
+          ctx.moveTo(pr.sourceClass === 'longbow' ? -19 : -11, 0);
           ctx.lineTo(7, 0);
           ctx.stroke();
           ctx.fillStyle = '#ffffff';
@@ -2553,6 +2329,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     if (showGuide) setShowGuide(false);
     sound.playClick();
     setActiveTileId(tile.id);
+    dragStart.current = null;
     setDrawnEdges([]);
     setQuizPicked([]);
     setSelectedVertex(null);
@@ -2574,7 +2351,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               refillTimerRef.current = null;
             }
             setRefillSec(0);
-            setTiles(createBattleTiles());
+            setTiles(createBattleTiles(++batchRef.current));
           } else {
             setRefillSec(left);
           }
@@ -2632,8 +2409,23 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     consumeTileAndScheduleRefill(clearedId);
   };
 
+  const gradeChoice = (tile: BattlePolygonTile, correct: boolean, hint: string) => {
+    if (correct) {
+      completeTileSummon(tile);
+      return;
+    }
+    streakRef.current = 0;
+    setComboPopup(null);
+    sound.playError();
+    setMistakes((m) => m + 1);
+    setActiveTileId(null);
+    setQuizPicked([]);
+    onMistake(`오답! 문항이 사라졌습니다. (${hint})`);
+    consumeTileAndScheduleRefill(tile.id);
+  };
+
   const handleQuizChipClick = (chip: string) => {
-    if (!activeTile || activeTile.kind !== 'quiz' || !activeTile.quiz) return;
+    if (!activeTile?.quiz) return;
     const q = activeTile.quiz;
     const next = [...quizPicked, chip];
     if (next.length < q.answer.length) {
@@ -2641,42 +2433,21 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       setQuizPicked(next);
       return;
     }
-    const isCorrect = next.join('') === q.answer.join('');
-    if (isCorrect) {
-      completeTileSummon(activeTile);
-    } else {
-      // No second chance on wrong short-answer: immediately remove this tile!
-      streakRef.current = 0;
-      setComboPopup(null);
-      sound.playError();
-      setMistakes((m) => m + 1);
-      const failedId = activeTile.id;
-      setActiveTileId(null);
-      setQuizPicked([]);
-      onMistake(`오답! 문항이 사라졌습니다. (${q.hint})`);
-      consumeTileAndScheduleRefill(failedId);
-    }
+    gradeChoice(activeTile, next.join('') === q.answer.join(''), q.hint);
   };
 
   const tryConnectVertex = (fromIdx: number, toIdx: number) => {
     if (!activeTile || fromIdx === toIdx) return;
-    if (isAdjacentVertex(fromIdx, toIdx, activeTile.sides)) {
+    const error = diagonalError(activeTile, fromIdx, toIdx, drawnEdges);
+    if (error) {
       streakRef.current = 0;
       setComboPopup(null);
       sound.playError();
       setMistakes((m) => m + 1);
-      onMistake('이웃한 꼭짓점은 변이에요! 이웃하지 않은 두 꼭짓점을 이어 보세요.');
+      onMistake(error);
       return;
     }
     const key = edgeKey(fromIdx, toIdx);
-    if (drawnEdges.includes(key)) {
-      streakRef.current = 0;
-      setComboPopup(null);
-      sound.playError();
-      setMistakes((m) => m + 1);
-      onMistake('이미 그은 대각선이에요! 다른 꼭짓점을 이어 보세요.');
-      return;
-    }
     sound.playSnap();
     const nextEdges = [...drawnEdges, key];
     setDrawnEdges(nextEdges);
@@ -2696,9 +2467,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const activeVerts = activeTile
     ? regularPolyVertices(activeTile.sides, 130, 100, 74, activeTile.unitClass === 'artillery')
     : [];
+  const previewVertex = activeVerts[dragStart.current ?? selectedVertex ?? -1];
 
-  const handleVertexDown = (idx: number, e: React.PointerEvent) => {
-    e.stopPropagation();
+  // Finish taps on click, after touch release, so a newly revealed card
+  // cannot receive the synthetic click from the final vertex.
+  const handleVertexClick = (idx: number) => {
     if (!activeTile) return;
     if (selectedVertex === null) {
       sound.playClick();
@@ -2714,19 +2487,22 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   };
 
   const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (selectedVertex === null) return;
+    if (!e.buttons) dragStart.current = null;
+    if (selectedVertex === null && dragStart.current === null) return;
     const pt = getSvgCoords(e);
     if (pt) setDragPos(pt);
   };
 
   const handleSvgPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (selectedVertex === null || !activeTile) return;
+    const start = dragStart.current;
+    dragStart.current = null;
+    if (start === null || !activeTile) return;
     const pt = getSvgCoords(e);
     if (pt) {
       for (let i = 0; i < activeVerts.length; i++) {
-        if (i === selectedVertex) continue;
+        if (i === start) continue;
         if (Math.hypot(pt.x - activeVerts[i].x, pt.y - activeVerts[i].y) <= 24) {
-          tryConnectVertex(selectedVertex, i);
+          tryConnectVertex(start, i);
           setSelectedVertex(null);
           setDragPos(null);
           return;
@@ -2908,7 +2684,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         <span className="mine-mission-count"><GameIcon name="star" size={16} /> {score}</span>
       </div>
 
-      {/* TOP: Wide Horizontally Scrollable Medieval Battlefield (1400 x 440) */}
+      {/* TOP: Wide Horizontally Scrollable Medieval Battlefield */}
       <div className={`battle-h-shell ${danger ? 'is-danger' : ''}`}>
         <div className="battle-cam-bar">
           <button type="button" className="battle-cam-btn" onClick={() => scrollToX(160)}>
@@ -2935,7 +2711,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             className="battle-h-world"
             style={{ width: `${FIELD_W}px`, height: `${FIELD_H}px` }}
           >
-            <img src="/assets/battlefield-horiz-2x-bg.webp" alt="" className="battle-map-img" draggable={false} />
+            <img src="/assets/battlefield-kingdom.webp" alt="" className="battle-map-img" draggable={false} />
             <canvas
               ref={canvasRef}
               className="battle-canvas"
@@ -2957,7 +2733,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         </div>
       </div>
 
-      {/* BOTTOM: Compact Status + Counter Matrix + 4x2 Polygon/Quiz Summon Dock */}
+      {/* BOTTOM: Status and summon cards */}
       <div className="battle-bottom-dock">
         <div className="battle-bottom-status">
           <span className="battle-stat-ally">
@@ -2974,12 +2750,27 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             <GameIcon name={isPvp ? 'battle' : 'monster'} size={15} />
             {isPvp ? `게스트 ${enemyCount}명 · 성벽 ${enemyWallHp}` : `적군 ${enemyCount}명 · 성벽 ${enemyWallHp}`}
           </span>
-          <span className="battle-counter-pill">
-            <GameIcon name="spearman" size={14} />창→기 · <GameIcon name="cavalry" size={14} />기→궁·포 · <GameIcon name="archer" size={14} />궁→창 · <GameIcon name="artillery" size={14} />포 설치 광역
-          </span>
+          <button type="button" className="battle-counter-pill" aria-expanded={showStats}
+            onClick={() => { sound.playClick(); setShowStats(!showStats); }}>
+            <GameIcon name="battle" size={15} /> {showStats ? '문제로 돌아가기' : '병종 상성 · 능력치'}
+          </button>
         </div>
 
-        {!activeTile && refillSec > 0 ? (
+        {showStats ? (
+          <div className="battle-unit-guide">
+            {UNIT_CLASSES.map(type => {
+              const st = CLASS_STATS[type];
+              return (
+                <div key={type} className="battle-unit-row">
+                  <strong><GameIcon name={type} size={22} />{st.label}</strong>
+                  <span>체력 {st.maxHp} · 공격 {st.baseDmg} · 사거리 {st.range}</span>
+                  <span>속도 {st.allySpeed} · 공격 간격 {st.cdAlly}초</span>
+                  <b>강점 {st.strongVs.map(t => CLASS_STATS[t].label).join('·')} ×{st.counterMult}</b>
+                </div>
+              );
+            })}
+          </div>
+        ) : !activeTile && refillSec > 0 ? (
           <div className="battle-refill-wait" role="status">
             <GameIcon name="scroll" size={30} />
             <div>
@@ -3000,13 +2791,17 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                   key={tile.id}
                   type="button"
                   disabled={tile.cleared}
+                  data-kind={tile.kind}
+                  data-unit={tile.unitClass}
                   onClick={() => openPolygonTile(tile)}
                   className={`battle-poly-card battle-poly-card--sm rm-tile--${tile.theme} ${tile.cleared ? 'is-cleared' : ''}`}
                 >
                   {!tile.cleared && (
                     <>
                       <span className="rm-tile-gloss" />
-                      {tile.kind === 'quiz' ? (
+                      {tile.kind === 'shape' || tile.kind === 'fan' ? (
+                        <GameIcon name={tile.unitClass} size={42} />
+                      ) : tile.kind === 'quiz' ? (
                         <GameIcon name="scroll" size={34} />
                       ) : (
                         <svg viewBox="0 0 48 48" className="battle-poly-svg--sm" aria-hidden="true">
@@ -3016,7 +2811,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                       <div className="battle-poly-meta">
                         <span className="battle-poly-name">{tile.name}</span>
                         <span className="battle-poly-summon">
-                          <GameIcon name={tile.unitClass} size={15} /> {st.label} +{tile.summonCount} · {st.speedLabel}
+                          <GameIcon name={tile.unitClass} size={15} /> {st.label} +{tile.summonCount}
+                          <span className="battle-card-speed">· {st.speedLabel}</span>
                         </span>
                       </div>
                     </>
@@ -3024,6 +2820,30 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 </button>
               );
             })}
+          </div>
+        ) : activeTile.kind === 'shape' ? (
+          <div className="battle-quiz-pad battle-shape-pad">
+            <div className="battle-quiz-qcol">
+              <p className="battle-quiz-prompt">{activeTile.prompt}</p>
+              <span className="battle-quiz-unit">
+                <GameIcon name={activeTile.unitClass} size={18} /> 검병 +{activeTile.summonCount}
+              </span>
+              <button type="button" className="battle-back-btn" onClick={() => setActiveTileId(null)}>
+                ← 다른 카드 고르기
+              </button>
+            </div>
+            <div className="battle-shape-options">
+              {activeTile.options?.map((sides, index) => (
+                <button key={sides} type="button" aria-label={`보기 ${index + 1}, ${sides}각형`}
+                  onClick={() => gradeChoice(activeTile, sides === activeTile.sides,
+                    `정답은 변이 ${activeTile.sides}개인 도형이에요.`)}>
+                  <svg viewBox="0 0 80 80" aria-hidden="true">
+                    <polygon points={regularPolyVertices(sides, 40, 40, 33).map(p => `${p.x},${p.y}`).join(' ')}
+                      fill="#155e75" stroke="#a5f3fc" strokeWidth="3" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              ))}
+            </div>
           </div>
         ) : activeTile.kind === 'quiz' && activeTile.quiz ? (
           <div className="battle-quiz-pad">
@@ -3093,7 +2913,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               <span>
                 → <GameIcon name={activeTile.unitClass} size={16} /> {CLASS_STATS[activeTile.unitClass].label} +{activeTile.summonCount} 출격!
               </span>
-              <p>이웃하지 않은 두 꼭짓점을 이어 대각선을 모두 그으세요!</p>
+              <p>{activeTile.anchor !== undefined
+                ? `빨간 ${activeTile.anchor + 1}번 꼭짓점에서 그을 수 있는 대각선을 모두 그으세요.`
+                : '이웃하지 않은 두 꼭짓점을 이어 대각선을 모두 그으세요!'}</p>
               <button
                 type="button"
                 className="battle-back-btn"
@@ -3113,6 +2935,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               ref={svgRef}
               viewBox="0 0 260 200"
               className="battle-draw-svg--bottom"
+              onPointerCancel={() => { dragStart.current = null; setSelectedVertex(null); setDragPos(null); }}
               onPointerMove={handleSvgPointerMove}
               onPointerUp={handleSvgPointerUp}
             >
@@ -3138,10 +2961,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                   />
                 );
               })}
-              {selectedVertex !== null && dragPos && (
+              {previewVertex && dragPos && (
                 <line
-                  x1={activeVerts[selectedVertex].x}
-                  y1={activeVerts[selectedVertex].y}
+                  x1={previewVertex.x}
+                  y1={previewVertex.y}
                   x2={dragPos.x}
                   y2={dragPos.y}
                   stroke="#38bdf8"
@@ -3152,11 +2975,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               )}
               {activeVerts.map((v, idx) => {
                 const isSel = selectedVertex === idx;
+                const anchor = activeTile.anchor === idx;
                 return (
-                  <g key={idx} onPointerDown={(e) => handleVertexDown(idx, e)} style={{ cursor: 'pointer' }}>
-                    <circle cx={v.x} cy={v.y} r="17" fill="transparent" />
-                    <circle cx={v.x} cy={v.y} r={isSel ? 11.5 : 8.5} fill={isSel ? '#38bdf8' : '#fef08a'} stroke="#0f172a" strokeWidth="2.5" />
-                    <text x={v.x} y={v.y + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#0f172a" pointerEvents="none">
+                  <g key={idx} onPointerDown={() => { dragStart.current = idx; }}
+                    onClick={() => handleVertexClick(idx)} style={{ cursor: 'pointer' }}>
+                    <circle cx={v.x} cy={v.y} r="23" fill="transparent" />
+                    {anchor && <circle cx={v.x} cy={v.y} r="17" fill="#e11d48" stroke="#fff" strokeWidth="2" />}
+                    <circle cx={v.x} cy={v.y} r={isSel ? 13 : 11.5} fill={isSel ? '#38bdf8' : '#fef08a'} stroke="#0f172a" strokeWidth="2.5" />
+                    <text x={v.x} y={v.y + 3.5} textAnchor="middle" fontSize="12" fontWeight="900" fill="#0f172a" pointerEvents="none">
                       {idx + 1}
                     </text>
                   </g>

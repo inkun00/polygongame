@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --experimental-strip-types tests/coins.mjs && node --experimental-strip-types tests/charge-ui.mjs && node tests/game.mjs",
+    "test": "node --experimental-strip-types tests/battle.mjs && node --experimental-strip-types tests/coins.mjs && node --experimental-strip-types tests/charge-ui.mjs && node tests/game.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },

@@ -15,7 +15,7 @@ try {
   browser = await chromium.launch({
     channel: process.env.BROWSER_CHANNEL || (existsSync(chromium.executablePath()) ? 'chromium' : 'chrome'),
   });
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const errors = [];
   ctx.on('page', p => p.on('pageerror', e => errors.push(e.message)));
   ctx.setDefaultTimeout(8000);
@@ -88,8 +88,39 @@ try {
   console.log('PASS 회전, 배치 취소, 순위표 일시 정지와 재개');
 
   const guest = await ctx.newPage();
+  const chooseShape = async (tab, correct) => {
+    await tab.locator('[data-kind=shape]').click();
+    const prompt = await tab.locator('.battle-quiz-prompt').innerText();
+    const value = Number(prompt.match(/\d+/g).at(-1));
+    const sides = prompt.includes('둘레') ? value / 2 : prompt.includes('대각선') ? value + 3 : value;
+    const options = tab.locator('.battle-shape-options button');
+    const counts = await options.locator('polygon').evaluateAll(nodes => nodes.map(el => el.points.length));
+    await options.nth(counts.findIndex(count => (count === sides) === correct)).tap();
+    await tab.locator('[data-kind=shape]:disabled').waitFor();
+  };
+  const solveFan = async tab => {
+    await tab.locator('[data-kind=fan]').tap();
+    const prompt = await tab.locator('.battle-draw-left-info p').innerText();
+    const anchor = Number(prompt.match(/\d+/)[0]) - 1;
+    const dots = tab.locator('.battle-draw-svg--bottom g');
+    const n = await dots.count();
+    const tap = offset => dots.nth((anchor + offset) % n).tap();
+    await tap(1);
+    await tap(3);
+    assert.equal(await tab.locator('.battle-draw-svg--bottom line').count(), 0);
+    for (let i = 2; i <= n - 2; i++) {
+      await tap(i);
+      await tap(0);
+    }
+    await tab.locator('[data-kind=fan]:disabled').waitFor();
+  };
   const checkKings = async (tab, label) => {
     const field = tab.locator('.battle-h-viewport');
+    assert.equal(await field.evaluate(el => el.scrollWidth), 3640);
+    assert.equal(await field.locator('.battle-map-img').evaluate(async img => {
+      await img.decode();
+      return img.naturalWidth;
+    }), 3640);
     assert.equal(await field.locator('.battle-king-left-pos').count(), 1);
     const king = field.getByRole('img', { name: label });
     await king.waitFor();
@@ -128,12 +159,28 @@ try {
   for (const p of [page, guest]) await p.locator('.battle-horiz-root').waitFor();
   for (const p of [page, guest]) await checkKings(p, '게스트 요새의 오크 왕');
   assert.equal(await balance(),3);
+  await chooseShape(page, true);
+  await solveFan(guest);
+  await page.locator('.battle-summon-banner').filter({hasText: '장궁병 +3'}).waitFor();
+  await guest.locator('.battle-top-bar .mine-mission-count').getByText('105').waitFor();
   await home(guest);
   await page.getByText(/대결이 종료됐어요/).waitFor();
   await page.locator('.battle-lobby-opt.is-solo').click();
   await page.locator('.battle-poly-grid--bottom').waitFor();
   await page.setViewportSize({ width: 320, height: 568 });
   await checkKings(page, '적군 요새의 오크 왕');
+  const guide = page.locator('.battle-counter-pill');
+  await guide.tap();
+  assert.equal(await page.locator('.battle-unit-row').count(), 6);
+  assert.match(await page.locator('.battle-unit-guide').innerText(), /사거리 336/);
+  await guide.tap();
+  await page.locator('[data-kind=shape]').tap();
+  await page.locator('.battle-back-btn').tap();
+  await chooseShape(page, false);
+  assert.equal((await page.locator('.battle-top-bar .mine-mission-count').innerText()).trim(), '0');
+  await solveFan(page);
+  await page.locator('.battle-summon-banner').filter({hasText: '장궁병 +3'}).waitFor();
+  console.log('PASS 3640px 전장, 상성표, 도형 선택·취소·오답, 지정점 터치와 게스트 소환');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await balance(),2);
   await home(page);

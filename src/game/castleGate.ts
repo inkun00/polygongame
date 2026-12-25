@@ -1,4 +1,4 @@
-// Pixel coordinates on battlefield-horiz-2x-bg.webp, measured inward from
+// Pixel coordinates on battlefield-kingdom.webp, measured inward from
 // each edge. The two towers have different parapets and taper toward the back.
 type Point = [number, number];
 const gates = {
@@ -19,6 +19,14 @@ const originX = 99;
 const originY = 26;
 const width = 224;
 const frameHeight = 338;
+
+// Follow the sloping coping stones, closing ranks when the top is cropped.
+export function guardPost(dark: boolean, slot: number, crop: number) {
+  const gate = dark ? gates.enemy : gates.ally;
+  const size = Math.min(46, Math.max(28, (gate.y + gate.span - crop) / 3));
+  const y = gate.y + gate.span - 6 - (2 - slot) * (size - 4);
+  return { inward: gate.x - gate.parapet * (y - gate.y) + 1, y, size };
+}
 
 export function createGateRenderer(dark: boolean, anchorX: number, anchorY: number) {
   const gate = dark ? gates.enemy : gates.ally;

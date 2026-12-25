@@ -1,6 +1,6 @@
 import Peer, { type DataConnection } from 'peerjs';
 
-export type BattleUnitClass = 'spearman' | 'archer' | 'cavalry' | 'artillery';
+import type { UnitClass as BattleUnitClass } from './battleRules';
 
 export interface NetUnitState {
   id: number;
@@ -29,6 +29,8 @@ export interface NetUnitState {
 
 export interface NetProjectileState {
   id: number;
+  sourceClass: BattleUnitClass;
+  guardSlot?: number;
   team: 'ally' | 'enemy';
   kind: 'arrow' | 'cannonball';
   startX: number;
@@ -81,7 +83,8 @@ export type BattleP2PMessage =
 export type P2PConnectionState = 'idle' | 'hosting' | 'connecting' | 'connected' | 'error' | 'closed';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const PEER_PREFIX = 'royalpoly-pvp-v2-';
+// Old clients use a shorter field and cannot render swordsmen or longbows.
+const PEER_PREFIX = 'royalpoly-pvp-v3-';
 
 export function generateRoomCode(): string {
   let code = '';

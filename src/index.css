@@ -3841,7 +3841,7 @@ body,
 /* The right parapet sits higher than the royal tower, just behind the brazier. */
 .battle-king-right-pos {
   position: absolute;
-  right: 115px;
+  right: 101px;
   /* Anchor the boots to the parapet and leave 4px above the crown on short screens. */
   bottom: calc(50% + 35px);
   transform: translateX(50%);
@@ -3885,6 +3885,7 @@ body,
 }
 
 .battle-counter-pill {
+  cursor: pointer;
   margin-left: auto;
   font-size: 11px;
   font-weight: 800;
@@ -3895,6 +3896,54 @@ body,
   padding: 3px 10px;
   white-space: nowrap;
 }
+
+.battle-counter-pill:hover, .battle-counter-pill[aria-expanded="true"] {
+  background: #493316;
+  border-color: #fcd34d;
+}
+
+.rm-tile--steel { background: linear-gradient(#7185ab, #354361); }
+.rm-tile--forest { background: linear-gradient(#16a797, #065348); }
+.battle-unit-guide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  color: #e0f2fe;
+}
+.battle-unit-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 9px;
+  padding: 7px 9px;
+  background: linear-gradient(115deg, #27395a, #142139);
+  border: 1px solid #465976;
+  border-radius: 10px;
+  font-size: 11px;
+}
+.battle-unit-row strong {
+  grid-row: span 3;
+  display: grid;
+  justify-items: center;
+  font-size: 13px;
+}
+.battle-unit-row b { color: #ffe094; }
+.battle-shape-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 48%;
+  gap: 7px;
+}
+.battle-shape-options button {
+  background: #182c48;
+  border: 2px solid #6089ad;
+  border-radius: 12px;
+  cursor: pointer;
+  padding: 2px;
+}
+.battle-shape-options button:hover { border-color: #fde047; }
+.battle-shape-options svg { display: block; width: 100%; }
+.battle-shape-pad .battle-back-btn { align-self: flex-start; }
 
 .battle-poly-grid--bottom {
   display: grid;
@@ -5371,12 +5420,20 @@ button:focus-visible {
   .battle-cam-btn { padding: 6px 2px; word-break: keep-all; }
   .battle-bottom-status { flex-wrap: wrap; justify-content: space-between; gap: 4px; font-size: 11px; }
   .battle-counter-pill { margin-inline: auto; font-size: 10px; gap: 2px; }
+  .battle-unit-guide { grid-template-columns: 1fr 1fr; gap: 3px; }
+  .battle-unit-row { display: flex; flex-direction: column; gap: 0; padding: 2px 0; font-size: 10px; line-height: 1.36; }
+  .battle-unit-row strong { display: flex; align-items: center; gap: 3px; font-size: 11px; }
+  .battle-unit-row img { width: 18px; height: 18px; }
+  .battle-shape-options { width: min(100%, 380px); }
+  .battle-summon-banner { width: max-content; max-width: 95%; white-space: normal; text-align: center; }
   .battle-progress-track--inline { flex: 1; width: auto; }
   .battle-poly-grid--bottom { grid-template-columns: repeat(4,minmax(0,1fr)); grid-template-rows: repeat(2,92px); gap: 5px; }
   .battle-poly-card--sm { flex-direction: column; gap: 0; padding: 2px; }
   .battle-poly-card--sm > :is(img, svg) { width: 26px; height: 26px; }
   .battle-poly-meta { align-items: center; gap: 1px; }
   .battle-poly-name { font-size: 11px; }
+  .battle-card-speed { display: none; }
+  .battle-poly-summon { white-space: nowrap; }
   .battle-poly-summon { font-size: 10px; gap: 1px; word-break: keep-all; line-height: 1.2; text-shadow: 0 1px 2px #1b1019; }
   .battle-quiz-pad { flex-direction: column; gap: 6px; padding: 6px; }
   .battle-quiz-tiles { grid-template-columns: repeat(4,1fr); width: 100%; }
@@ -5392,6 +5449,11 @@ button:focus-visible {
 }
 .battle-back-btn { padding: 7px 14px; cursor: pointer; }
 .battle-poly-summon { font-size: clamp(10px, 1.3vw, 12px); font-weight: 800; }
+@media (max-width: 480px) and (max-height: 690px) {
+  .battle-top-bar .mine-mission-title { display: none; }
+  .battle-poly-grid--bottom { grid-template-rows: repeat(2, 76px); }
+  .battle-poly-name { font-size: 10px; white-space: nowrap; }
+}
 
 /* Reinforce the specific tile, placed piece or line that answered the input.
    Keep all effects out of hit testing and separate from physics transforms. */

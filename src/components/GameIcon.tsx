@@ -13,6 +13,8 @@ export type GameIconName =
   | 'trophy'
   | 'spearman'
   | 'archer'
+  | 'longbow'
+  | 'swordsman'
   | 'cavalry'
   | 'artillery'
   | 'star'

@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { CLASS_STATS, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget } from '../src/game/battleRules.ts';
+import { createBattleTiles, diagonalError, edgeKey } from '../src/game/battleCards.ts';
+import { guardPost } from '../src/game/castleGate.ts';
+
+const units = Object.keys(CLASS_STATS);
+assert.equal(units.length, 6);
+assert.equal(FIELD_W, 2800 * 1.3);
+const { longbow, swordsman, archer, spearman, artillery } = CLASS_STATS;
+assert.deepEqual([artillery.range, artillery.cdAlly, artillery.cdEnemy], [336, 4.56, 5.04]);
+assert.ok(isBow('longbow') && isBow('archer') && !isBow('swordsman'));
+assert.ok(longbow.range > artillery.range && longbow.maxHp < archer.maxHp && longbow.cdAlly > archer.cdAlly);
+assert.ok(swordsman.maxHp > spearman.maxHp && swordsman.range < spearman.range && swordsman.cdAlly < spearman.cdAlly);
+for (const type of units) {
+  const st = CLASS_STATS[type];
+  assert.ok(st.strongVs.length && units.some(enemy => getCounterMultiplier(enemy, type) > 1));
+  for (const target of units) {
+    const mult = getCounterMultiplier(type, target);
+    if (st.strongVs.includes(target)) {
+      assert.ok(mult > 1);
+      assert.equal(getCounterMultiplier(target, type), 1);
+    } else assert.equal(mult, 1);
+  }
+}
+assert.equal(getCounterMultiplier('cavalry','longbow'), 2);
+assert.equal(getCounterMultiplier('longbow','archer'), 1.8);
+assert.equal(getCounterMultiplier('swordsman','spearman'), 1.65);
+console.log('PASS 6병종 상성과 사거리, 전장 길이');
+const guards = createGuards();
+for (const team of ['ally', 'enemy']) {
+  const posts = guards.filter(g => g.team === team);
+  assert.deepEqual(posts.map(g => g.slot), [0, 1, 2]);
+  for (const crop of [0, 65, 95, 110]) {
+    const layout = posts.map(g => guardPost(team === 'enemy', g.slot, crop));
+    assert.ok(layout[0].y - layout[0].size >= crop);
+    assert.ok(layout[0].inward > layout[1].inward && layout[1].inward > layout[2].inward);
+    assert.ok(layout[2].y <= 200);
+  }
+  const wall = team === 'ally' ? 212 : FIELD_W - 212;
+  const dir = team === 'ally' ? 1 : -1;
+  const foe = { team: team === 'ally' ? 'enemy' : 'ally', dying: false, x: wall + dir * archer.range };
+  assert.equal(guardTarget(team, 120, [foe]), foe);
+  assert.equal(guardTarget(team, 0, [foe]), undefined);
+  assert.equal(guardTarget(team, 120, [
+    {...foe, x: foe.x + dir}, {...foe, team}, {...foe, dying:true}
+  ]), undefined);
+  assert.equal(guardTarget(team, 120, []), undefined);
+}
+console.log('PASS 성벽마다 수비 궁병 3명, 피아·사거리·성벽 붕괴 판정');
+
+const bonus = new Set();
+for (let batch = 0; batch < 120; batch++) {
+  const cards = createBattleTiles(batch);
+  assert.equal(cards.length, 8);
+  assert.equal(new Set(cards.map(c => c.id)).size, 8);
+  assert.equal(new Set(cards.map(c => c.unitClass)).size, 6);
+  assert.equal(new Set(cards.map(c => c.kind)).size, 4);
+  const quizzes = cards.filter(c => c.kind === 'quiz');
+  assert.equal(new Set(quizzes.map(c => c.quiz.prompt)).size, 2);
+  for (const c of quizzes) {
+    bonus.add(c.unitClass);
+    assert.ok(c.quiz.answer.every(token => c.quiz.choices.includes(token)));
+  }
+  const shape = cards.find(c => c.kind === 'shape');
+  assert.equal(new Set(shape.options).size, 4);
+  assert.ok(shape.options.includes(shape.sides));
+  const fan = cards.find(c => c.kind === 'fan');
+  const a = fan.anchor;
+  assert.ok(a >= 0 && a < fan.sides);
+  const edges = [];
+  for (let i = 0; i < fan.sides; i++) {
+    for (let j = i + 1; j < fan.sides; j++) {
+      const valid = (a === i || a === j) && j - i > 1 && j - i !== fan.sides - 1;
+      assert.equal(!diagonalError(fan, i, j, []), valid);
+      if (valid) {
+        edges.push(edgeKey(i, j));
+        assert.ok(diagonalError(fan, j, i, edges));
+      }
+    }
+  }
+  assert.equal(edges.length, fan.diagonalsTotal);
+}
+assert.equal(bonus.size, 6);
+console.log('PASS 120묶음의 소환 카드, 지정점과 역순 중복 판정');
