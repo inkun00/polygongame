@@ -176,6 +176,20 @@ try {
     assert.equal(await p.locator('.battle-recruit-btn').count(), 6);
   }
   for (const p of [page, guest]) await checkKings(p, '게스트 요새의 오크 왕');
+  const checkBattleStrip = async tab => {
+    await tab.waitForFunction(() => {
+      const view = document.querySelector('.battle-h-viewport');
+      const canvas = view.querySelector('.battle-canvas');
+      return canvas.width < view.scrollWidth && canvas.width <= view.clientWidth + 256 &&
+        canvas.offsetLeft <= view.scrollLeft + 1 &&
+        canvas.offsetLeft + canvas.width >= view.scrollLeft + view.clientWidth - 1;
+    });
+  };
+  await Promise.all([page, guest].map(checkBattleStrip));
+  await guest.setViewportSize({width: 740, height: 540});
+  await checkBattleStrip(guest);
+  await guest.setViewportSize({width: 390, height: 844});
+  await checkBattleStrip(guest);
   assert.equal(await balance(),3);
   await chooseShape(page, true);
   await solveFan(guest);

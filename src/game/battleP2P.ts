@@ -1,3 +1,4 @@
+import { canStream, packSnapshot, unpackSnapshot } from './battleNet';
 import Peer, { type DataConnection } from 'peerjs';
 
 import type { UnitClass as BattleUnitClass } from './battleRules';
@@ -45,6 +46,7 @@ export interface NetProjectileState {
 
 export interface BattleNetSnapshot {
   seq: number;
+  timeMs?: number;
   units: NetUnitState[];
   projectiles: NetProjectileState[];
   hostBreak: number;
@@ -119,6 +121,9 @@ export class BattleP2PSession {
   private destroyed = false;
   get local() { return this.transport === 'broadcast'; }
   get connected() { return !this.destroyed && (this.local || !!this.conn?.open); }
+  get canSendSnapshot() {
+    return this.connected && (this.local || canStream(this.conn!.dataChannel.bufferedAmount));
+  }
   private guestId = Math.random().toString(36).slice(2);
   private joinTimer?: number;
   private onPageHide = () => this.destroy();
@@ -244,7 +249,7 @@ export class BattleP2PSession {
         this.peer = new Peer({ debug: 0 });
         this.peer.on('open', () => {
           if (this.destroyed || this.transport === 'broadcast') return;
-          const dc = this.peer!.connect(`${PEER_PREFIX}${this.roomCode}`, { reliable: true });
+          const dc = this.peer!.connect(`${PEER_PREFIX}${this.roomCode}`, { reliable: true, metadata: { compactBattle: 1 } });
           this.conn = dc;
           dc.on('open', () => {
             if (this.destroyed || this.transport === 'broadcast') return;
@@ -254,7 +259,10 @@ export class BattleP2PSession {
           });
           dc.on('data', (raw) => {
             if (this.destroyed || this.transport !== 'webrtc') return;
-            if (raw && typeof raw === 'object' && 'type' in (raw as object)) {
+            if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
+            if (raw.type === 'compact' && 'data' in raw) {
+              this.onMessageCb({ type: 'snapshot', data: unpackSnapshot(raw.data as ReturnType<typeof packSnapshot>) });
+            } else {
               this.onMessageCb(raw as BattleP2PMessage);
             }
           });
@@ -282,7 +290,12 @@ export class BattleP2PSession {
   send(msg: BattleP2PMessage): void {
     if (this.destroyed) return;
     if (this.transport === 'webrtc' && this.conn?.open) {
-      this.conn.send(msg);
+      // Only use tuples when the guest advertises support. Older tabs keep working.
+      if (msg.type === 'snapshot' && this.conn.metadata?.compactBattle === 1) {
+        this.conn.send({ type: 'compact', data: packSnapshot(msg.data) });
+      } else {
+        this.conn.send(msg);
+      }
     } else if (this.bc && (this.transport === 'broadcast' || msg.type === 'hello')) {
       this.bc.postMessage({ sender: this.role, guestId: this.guestId, msg });
     }

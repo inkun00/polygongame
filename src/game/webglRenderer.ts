@@ -336,6 +336,16 @@ export class WebGLStagePresenter {
   }
 
   /** Upload the frame to the GPU and render via the active GLSL shader. */
+  resizeWidth(width: number) {
+    if (width === this.logicalW) return;
+    const dpr = this.pixelH / this.logicalH;
+    this.logicalW = width;
+    this.pixelW = Math.max(1, Math.round(width * dpr));
+    this.targetCanvas.width = this.pixelW;
+    if (this.staging !== this.targetCanvas) this.staging.width = this.pixelW;
+    this.drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
   present(timeSec: number) {
     const gl = this.gl;
     if (!gl || !this.program || !this.tex) return;

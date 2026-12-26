@@ -17,6 +17,7 @@ import { drawSiegeWallFire } from '../game/siegeWallFire';
 import {
   CANNON_IMPACT_DURATION, CANNON_SHOT_DURATION, drawCannonImpact, drawCannonProjectile, drawCannonShot,
 } from '../game/siegeCannonEffects';
+import { BattleTimeline, moveGuestUnit, shotProgress, visibleStrip } from '../game/battleNet';
 import { WebGLStagePresenter } from '../game/webglRenderer';
 import { ComboHitOverlay } from './ComboHitOverlay';
 import { GameIcon } from './GameIcon';
@@ -334,6 +335,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const leftWallFlashRef = useRef(0);
   const rightWallFlashRef = useRef(0);
   const snapSeqRef = useRef(0);
+  const timelineRef = useRef(new BattleTimeline());
+  const simulationMs = useRef(0);
   const latestBannerRef = useRef<string | null>(null);
   const cheerTimerRef = useRef<number | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
@@ -611,6 +614,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     leftWallFlashRef.current = 0;
     rightWallFlashRef.current = 0;
     snapSeqRef.current = 0;
+    timelineRef.current = new BattleTimeline();
+    simulationMs.current = 0;
+    hitstopRef.current = 0;
     setScore(0);
     setMistakes(0);
     setBattleStage(1);
@@ -670,8 +676,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         id: nu.id,
         team: nu.team,
         unitClass: nu.unitClass,
-        x: prev ? prev.x + (nu.x - prev.x) * 0.65 : nu.x,
-        y: prev ? prev.y + (nu.y - prev.y) * 0.65 : nu.y,
+        x: prev?.x ?? nu.x,
+        y: prev?.y ?? nu.y,
         vx: nu.vx,
         vy: nu.vy,
         kbVx: 0,
@@ -705,7 +711,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       const targetId = np.targetId ?? (np.targetX === KING_LINE_X ? WALL_TARGET_LEFT :
         np.targetX === ENEMY_GOAL_X ? WALL_TARGET_RIGHT : null);
       const projectile = {
-        ...np, t: np.kind === 'cannonball' ? Math.max(np.t, previous?.t ?? 0) : np.t,
+        ...np, t: Math.max(np.t, previous?.t ?? 0),
         targetId, duration: np.duration ?? 1, baseDmg: 0, aoeRadius: 0,
       };
       if (projectile.kind === 'cannonball' && !previous) queueCannonEffect(projectile, 'shot', np.t * projectile.duration);
@@ -803,7 +809,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       return;
     }
     if (msg.type === 'snapshot' && matchModeRef.current === 'pvp_guest') {
-      applyGuestSnapshot(msg.data);
+      timelineRef.current.push(msg.data, performance.now());
       return;
     }
     if (msg.type === 'match_over' && matchModeRef.current === 'pvp_guest' && !doneRef.current) {
@@ -947,7 +953,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = 1; // Keep the battlefield texture below 4096 pixels.
-    const webgl = new WebGLStagePresenter(canvas, FIELD_W, FIELD_H, 'battle', dpr);
+    const multiplayer = matchMode === 'pvp_host' || matchMode === 'pvp_guest';
+    const stripAt = (x: number) => visibleStrip(FIELD_W,
+      multiplayer ? scrollWrapRef.current?.clientWidth || FIELD_W : FIELD_W, x);
+    const webgl = new WebGLStagePresenter(canvas, stripAt(0).width, FIELD_H, 'battle', dpr);
     const ctx = webgl.drawCtx;
     const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let reducedMotion = motionPreference?.matches ?? false;
@@ -1104,7 +1113,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         target.deathDir = dx >= 0 ? 1 : -1;
         target.kbVx = (dx / dist) * 110;
         target.kbVy = (dy / dist) * 110;
-        hitstopRef.current = Math.max(hitstopRef.current, 0.036);
+        if (!multiplayer) hitstopRef.current = Math.max(hitstopRef.current, 0.036);
         shakeRef.current = Math.max(shakeRef.current, 0.14);
         spawnSparks(target.x, target.y, target.team === 'enemy' ? '#fb923c' : '#93c5fd', 14);
         if (target.team === 'enemy') {
@@ -1324,7 +1333,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     };
 
     const frame = (now: number) => {
-      const rawDt = Math.min((now - last) / 1000, 0.035);
+      const rawDt = Math.max(0, Math.min((now - last) / 1000, multiplayer ? 0.05 : 0.035));
       last = now;
       if (stagePaused.current || (rankingOpen.current && matchModeRef.current === 'solo')) {
         rafId = requestAnimationFrame(frame);
@@ -1367,19 +1376,19 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
       if (isPvpGuest) {
         if (wallCollapseRef.current) wallCollapseRef.current.timer += rawDt;
-        for (const projectile of projectilesRef.current) {
-          if (projectile.kind === 'cannonball' && projectile.t < 0.995) {
-            projectile.t = Math.min(0.995, projectile.t + rawDt / projectile.duration);
+        const playback = timelineRef.current.sample(now);
+        if (playback) {
+          const { current } = playback;
+          if (current.seq > snapSeqRef.current) applyGuestSnapshot(current);
+          // applyGuestSnapshot preserves the ordering of the current snapshot.
+          for (const [i, projectile] of projectilesRef.current.entries()) {
+            projectile.t = shotProgress(projectile.t, current.projectiles[i], playback);
           }
-        }
-        // Guest smoothly extrapolates unit positions between 20Hz Host snapshots
-        for (const u of unitsRef.current) {
-          if (u.displayHp > u.hp) u.displayHp = Math.max(u.hp, u.displayHp - rawDt * 3.8);
-          if (u.hitFlash > 0) u.hitFlash = Math.max(0, u.hitFlash - rawDt);
-          if (u.recoilTimer > 0) u.recoilTimer = Math.max(0, u.recoilTimer - rawDt);
-          if (!u.dying && !u.inCombat && u.deployTimer <= 0) {
-            u.x += u.vx * rawDt * 0.55;
-            u.y += u.vy * rawDt * 0.55;
+          for (const [i, u] of unitsRef.current.entries()) {
+            moveGuestUnit(u, current.units[i], playback, rawDt);
+            if (u.displayHp > u.hp) u.displayHp = Math.max(u.hp, u.displayHp - rawDt * 3.8);
+            if (u.hitFlash > 0) u.hitFlash = Math.max(0, u.hitFlash - rawDt);
+            if (u.recoilTimer > 0) u.recoilTimer = Math.max(0, u.recoilTimer - rawDt);
           }
         }
       } else {
@@ -1927,11 +1936,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         }
 
         // Host streams 20Hz authoritative battle snapshots to Guest over P2P!
-        if (isPvpHost) {
+        if (isPvpHost && !doneRef.current) {
+          simulationMs.current += rawDt * 1000;
           snapTick += rawDt;
-          if (snapTick >= 0.05) {
-            snapTick = 0;
+          if (snapTick >= 0.05 && p2pRef.current?.canSendSnapshot) {
+            snapTick %= 0.05;
             const snap: BattleNetSnapshot = {
+              timeMs: Math.round(simulationMs.current),
               seq: ++snapSeqRef.current,
               units: unitsRef.current.map((u) => ({
                 id: u.id,
@@ -1969,7 +1980,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 targetY: Math.round(p.targetY),
                 t: Math.round(p.t * 100) / 100,
                 arcHeight: p.arcHeight,
-                ...(p.kind === 'cannonball' ? { targetId: p.targetId, duration: Math.round(p.duration * 1000) / 1000 } : {}),
+                targetId: p.targetId,
+                duration: Math.round(p.duration * 1000) / 1000,
               })),
               hostBreak: 0,
               guestBreak: 0,
@@ -1991,7 +2003,12 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       } // end !isPvpGuest authoritative sim block
 
       // Draw both gates in the same world coordinates as the map.
-      ctx.clearRect(0, 0, FIELD_W, FIELD_H);
+      const strip = stripAt(viewportLeft);
+      webgl.resizeWidth(strip.width);
+      if (canvas.style.width !== strip.width + 'px') canvas.style.width = strip.width + 'px';
+      if (canvas.style.left !== strip.left + 'px') canvas.style.left = strip.left + 'px';
+      ctx.setTransform(1, 0, 0, 1, -strip.left, 0);
+      ctx.clearRect(strip.left, 0, strip.width, FIELD_H);
 
       // 3D Sprite-Sheet Fortified Castle Gatehouse Wall with 4 Progressive Destruction Stages, Impact Recoil, Smoke & Collapse!
       const getWallDamageTier = (hp: number, maxHp: number, collapseT: number) => {
@@ -2010,6 +2027,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         flash: number,
         collapseT: number
       ) => {
+        if (multiplayer && !inView(wx, 250)) return;
         const sheet = isDark ? wallEnemyImg : wallAllyImg;
         const pct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
         const dmg = 1 - pct;
@@ -2126,6 +2144,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           const dark = guard.team === 'enemy';
           if ((dark ? enemyWallHpRef.current : allyWallHpRef.current) <= 0) continue;
           const post = guardPost(dark, guard.slot, crop);
+          if (multiplayer && !inView(dark ? FIELD_W - post.inward : post.inward, 160)) continue;
           const shot = projectilesRef.current.find(p => p.team === guard.team && p.guardSlot === guard.slot);
           const frame = shot ? (shot.t < 0.5 ? 2 : 3) : 0;
           ctx.save();
@@ -2144,6 +2163,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       }
 
       const drawWallHpBar = (wx: number, hp: number, maxHp: number, label: string, color: string, flash: number) => {
+        if (multiplayer && !inView(wx, 250)) return;
         const bw = 116;
         const bh = 12;
         // Move to the tower, below the king's feet on the shortest screens.
@@ -2208,7 +2228,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       ringsRef.current = nextRings;
 
       // Y-sorted 3D units for clean horizontal depth overlap!
-      const sorted = [...unitsRef.current].sort((a, b) => a.y - b.y);
+      const sorted = multiplayer ? unitsRef.current.filter(u => inView(u.x, 160)) : [...unitsRef.current];
+      sorted.sort((a, b) => a.y - b.y);
       for (const s of sorted) {
         drawSoldierSprite(s, now);
       }
