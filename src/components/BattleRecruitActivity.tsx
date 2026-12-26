@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { names } from '../charge/questions';
 import type { RecruitActivity, RecruitFigure } from '../game/battleCards';
 import { CLASS_STATS, type UnitClass } from '../game/battleRules';
 import { GameIcon } from './GameIcon';
@@ -192,6 +193,7 @@ function MeasureActivity({ activity, onSubmit }: ActivityProps<'order' | 'pair'>
               onClick={() => setPicked(rank >= 0 ? picked.filter(i => i !== index) :
                 [...picked.slice(0, limit - 1), index])}>
               <Figure figure={figure} />
+              <span className="battle-measure-name">정{names[figure.points.length]}</span>
               <span>{label}</span>
               {rank >= 0 && <b className="battle-activity-pair">{activity.kind === 'order' ? rank + 1 : '✓'}</b>}
             </button>
@@ -250,7 +252,8 @@ function SplitActivity({ activity, onSubmit }: ActivityProps<'split'>) {
         ))}
       </div>
       <div className="battle-activity-outline-info">
-        <p className="battle-activity-instruction">{ends.length === 2 ? `${a+1}번 ↔ ${b+1}번` : '두 점을 눌러 이어요.'}</p>
+        <p className="battle-activity-instruction">{ends.length === 2 ? `${a+1}번 ↔ ${b+1}번` :
+          activity.anchor !== undefined ? `${activity.anchor+1}번 점을 꼭 이어요.` : '두 점을 눌러 이어요.'}</p>
         <ActivityActions canSubmit={ends.length === 2} canReset={ends.length > 0}
           onConfirm={() => onSubmit(ends)} onReset={() => setEnds([])} onUndo={() => setEnds(ends.slice(0,-1))} />
       </div>
@@ -262,6 +265,7 @@ function GridActivity({ activity, onSubmit }: ActivityProps<'mirror' | 'mosaic'>
   const [history, setHistory] = useState<number[][]>([[]]);
   const picked = history[history.length - 1];
   const mirror = activity.kind === 'mirror';
+  const count = mirror ? activity.source.length : activity.count;
   const axis = mirror ? (activity.vertical ? 'vertical' : 'horizontal') : undefined;
   return (
     <div className="battle-activity-input battle-activity-outline">
@@ -287,9 +291,11 @@ function GridActivity({ activity, onSubmit }: ActivityProps<'mirror' | 'mosaic'>
         })}
       </div>
       <div className="battle-activity-outline-info">
-        <p className="battle-activity-instruction">{picked.length} / {mirror ? activity.source.length : activity.count}칸</p>
-        <p className="battle-activity-feedback">{mirror ? '파란 무늬를 점선 너머로 뒤집어요.' : '한 변은 1m예요. 바깥쪽 금색 선을 세어 봐요.'}</p>
-        <ActivityActions canSubmit={picked.length === (mirror ? activity.source.length : activity.count)}
+        <p className="battle-activity-instruction">{picked.length} / {count}칸</p>
+        <p className="battle-activity-feedback">{picked.length > count
+          ? `칠한 칸을 다시 눌러 ${picked.length - count}칸을 지워요.`
+          : mirror ? '점선에서 같은 거리의 칸을 칠해요.' : '금색 선 한 칸은 1m예요. 안쪽의 금색 선도 세어요.'}</p>
+        <ActivityActions canSubmit={picked.length === count}
           canReset={history.length > 1} onConfirm={() => onSubmit(picked)}
           onReset={() => setHistory([[]])} onUndo={() => setHistory(history.slice(0,-1))} />
       </div>

@@ -28,7 +28,7 @@ import {
   CLASS_STATS, FIELD_W, FIELD_CENTER, KING_LINE_X, ENEMY_GOAL_X, createGuards,
   GUARD_DAMAGE, guardTarget, getCounterMultiplier, isBow, formationCoverMultiplier, FORMATION_DAMAGE_REDUCTION, type UnitClass,
 } from '../game/battleRules';
-import { createRecruitQuestion, diagonalError, edgeKey, gradeRecruitActivity, questionLabels, type BattlePolygonTile } from '../game/battleCards';
+import { createRecruitQuestion, diagonalError, edgeKey, gradeRecruitActivity, questionLabels, recruitHint, type BattlePolygonTile } from '../game/battleCards';
 import { SOLO_OPENING, soloDifficulty, soloMarchSpeed, soloReinforcements } from '../game/soloBattle';
 
 interface Soldier {
@@ -2517,7 +2517,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
   const submitRecruitActivity = (tile: BattlePolygonTile, answer: number[]) => {
     const activity = tile.activity;
-    if (activity) gradeChoice(tile, gradeRecruitActivity(activity, answer), activity.hint);
+    if (!activity) return;
+    const correct = gradeRecruitActivity(activity, answer);
+    gradeChoice(tile, correct, correct ? '' : recruitHint(activity, answer));
   };
 
   const handleQuizChipClick = (chip: string) => {

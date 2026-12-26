@@ -45,6 +45,7 @@
   line-height: 1;
 }
 .battle-activity-figure > span { font-size: 12px; font-weight: 800; }
+.battle-activity-figure .battle-measure-name { color: #a8e3ff; font-size: 11px; line-height: 1.55; }
 .battle-activity-figure-svg { display: block; width: min(100%, 61px); height: 54px; overflow: visible; }
 .battle-activity-figure-svg :is(path, polygon) { stroke: #a5e5f4; stroke-width: 2.7; stroke-linejoin: round; stroke-linecap: round; }
 .battle-activity-figure-svg path { fill: none; }
@@ -174,6 +175,11 @@
 }
 .battle-cut-board [data-anchor=true] { background: #ffda7b; color: #362504; }
 .battle-cut-board [aria-pressed=true] { background: #ae6924; color: white; }
+.battle-cut-board [data-anchor=true][aria-pressed=true] {
+  background: #ffda7b;
+  color: #362504;
+  box-shadow: inset 0 0 0 3px #a34e0b, 0 0 0 2px #ffdd94;
+}
 .battle-square-board {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -242,6 +248,7 @@
   .battle-activity-outline-info { grid-area: 2 / 2; }
   .battle-activity-outline-info .battle-activity-actions { display: flex; flex-wrap: nowrap; gap: 3px; }
   .battle-activity-outline-info .battle-activity-actions > button { padding-inline: 3px; font-size: 11px; }
+  .battle-recruit-activity:is([data-activity=order],[data-activity=pair]) { max-height: 34dvh; }
   .battle-recruit-activity[data-activity=audit] { max-height: 37dvh; gap: 4px; }
   .battle-activity-outline-info { gap: 3px; }
   .battle-activity-feedback { font-size: 10.5px; }

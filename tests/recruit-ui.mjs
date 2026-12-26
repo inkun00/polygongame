@@ -56,30 +56,52 @@ try {
     assert.ok(await submit.isDisabled());
     assert.ok(await panel.evaluate(el=>el.scrollWidth <= el.clientWidth + 1));
     assert.ok(!gradeRecruitActivity(task,wrong));
-    const valid = correct ?? task.answer;
+    const valid = correct;
+    const prior = page.viewportSize();
+    await page.setViewportSize(generation ? {width:568,height:320} : {width:844,height:390});
+    await page.waitForFunction(() => {
+      const buttons = [...document.querySelectorAll('.battle-recruit-activity button')];
+      return buttons.length > 0 && buttons.every(el => {
+        const r = el.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+      });
+    });
     assert.ok(gradeRecruitActivity(task,valid));
     await choose(wrong);
     if (task.kind==='split') assert.equal(await panel.locator('line').count(),1);
     await press(submit);
+    const feedback = panel.locator('.battle-activity-result');
     await panel.getByText(/다시 풀어 보세요/).waitFor();
+    if (task.kind==='split') assert.match(await feedback.innerText(), /이웃한 점/);
+    if (task.kind==='mosaic') assert.match(await feedback.innerText(), /12m/);
+    if (task.kind==='pair') assert.match(await feedback.innerText(), /35 \+ 9 = 44cm/);
     assert.doesNotMatch(await recruit.getAttribute('class'),/is-cooling/);
     if(task.kind!=='audit') {
       await press(panel.locator('[data-activity-undo]'));
       assert.ok(await submit.isDisabled());
     }
     await press(reset);
+    if (task.kind !== 'pair' && task.kind !== 'split') await page.setViewportSize(prior);
     await choose(valid);
+    if (task.kind==='mirror' || task.kind==='mosaic') {
+      const extra = panel.locator('[data-cell]:enabled[aria-pressed=false]').first();
+      await press(extra);
+      assert.ok(await submit.isDisabled());
+      assert.match(await panel.locator('.battle-activity-feedback').innerText(), /1칸을 지워요/);
+      await press(panel.locator('[data-activity-undo]'));
+    }
     assert.equal(await panel.locator('.battle-activity-result').innerText(),'');
     if (process.env.RECRUIT_SHOTS) {
       await page.screenshot({path:process.env.RECRUIT_SHOTS+'/'+task.kind+'.png'});
     }
     await press(submit);
     await page.locator('.battle-recruit-btn.is-cooling[data-unit='+unit+']').waitFor();
+    await page.setViewportSize(prior);
     console.log('PASS', task.kind, unit);
   }
 
   await exercise(host,0,'spearman','vertex',[0,1],[2,0]);
-  await exercise(guest,0,'archer','figure-index',[1,0,2]);
+  await exercise(guest,0,'archer','figure-index',[1,0,2],[2,0,1]);
   await exercise(host,0,'artillery','cell',[0,1,2,3,7],[4,5,6,9,10]);
   await guest.getByTitle('처음 화면').click();
   await host.locator('.is-solo').click();
@@ -87,8 +109,8 @@ try {
   assert.ok(second.every((kind,i)=>kind!==opening[i]));
   await host.setViewportSize({width:320,height:568});
   await exercise(host,18,'spearman','record',[0],[2]);
-  await exercise(host,18,'cavalry','cell',[8,9,10]);
-  await exercise(host,18,'artillery','figure-index',[0,2]);
+  await exercise(host,18,'cavalry','cell',[8,9,10],[12,13,10]);
+  await exercise(host,18,'artillery','figure-index',[0,2],[1,0]);
   assert.deepEqual(errors,[]);
   console.log('PASS 대결 첫 문제 공유, 새 판 순환, 신규 6유형 오답 수정·출병');
 } finally {

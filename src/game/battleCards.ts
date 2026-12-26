@@ -296,11 +296,7 @@ export function gradeRecruitActivity(activity: RecruitActivity, answer: number[]
     case 'mosaic': {
       if (answer.length !== activity.count || new Set(answer).size !== answer.length ||
           !answer.every(i => i >= 0 && i < 16)) return false;
-      const reached = new Set([answer[0]]);
-      for (const cell of reached) {
-        for (const other of answer) if (touching(cell, other)) reached.add(other);
-      }
-      return reached.size === activity.count && fenceLength(answer) === activity.perimeter;
+      return connectedPlot(answer) && fenceLength(answer) === activity.perimeter;
     }
     case 'mirror':
     case 'sort':
@@ -387,8 +383,35 @@ function touching(a: number, b: number) {
   return Math.abs(a % 4 - b % 4) + Math.abs(Math.floor(a / 4) - Math.floor(b / 4)) === 1;
 }
 
+function connectedPlot(cells: number[]) {
+  const reached = new Set([cells[0]]);
+  for (const cell of reached) {
+    for (const other of cells) if (touching(cell, other)) reached.add(other);
+  }
+  return reached.size === cells.length;
+}
+
 function fenceLength(cells: number[]) {
   return cells.reduce((total, cell) => total + 4 - cells.filter(other => touching(cell, other)).length, 0);
+}
+
+// Describe the student's attempt only after an incorrect submission.
+export function recruitHint(task: RecruitActivity, answer: number[]) {
+  if (task.kind === 'mosaic') {
+    if (!connectedPlot(answer)) return '떨어진 칸이 있어요. 모서리만 닿으면 이어진 칸이 아니에요.';
+    return `지금 울타리는 ${fenceLength(answer)}m예요. 맞닿은 변은 세지 않아요.`;
+  }
+  if (task.kind === 'split' && answer.length === 2) {
+    if (task.anchor !== undefined && !answer.includes(task.anchor)) return `금색 ${task.anchor + 1}번 점을 꼭 이어요.`;
+    const gap = Math.abs(answer[0] - answer[1]);
+    if (gap === 1 || gap === task.sides - 1) return '이웃한 점을 이으면 도형이 나뉘지 않아요.';
+    return `지금은 ${names[gap + 1]}, ${names[task.sides - gap + 1]}이 만들어졌어요. 새로 그은 선도 각각 한 변이에요.`;
+  }
+  if (task.kind === 'pair' && answer.length === 2 && answer.every(i => task.figures[i])) {
+    const lengths = answer.map(i => perimeterOf(task.figures[i]));
+    return `고른 두 둘레의 합은 ${lengths[0]} + ${lengths[1]} = ${lengths[0] + lengths[1]}cm예요.`;
+  }
+  return task.hint;
 }
 
 const plots = [
@@ -460,7 +483,7 @@ function createPair(index: number): Extract<RecruitActivity, { kind: 'pair' }> {
   const target = perimeterOf(figures[answer[0]]) + perimeterOf(figures[answer[1]]);
   return {
     kind: 'pair', figures, target, answer,
-    prompt: `끈 ${target}cm를 남김없이 쓸 정다각형 두 개를 골라요. 테두리를 한 바퀴씩 둘러요.`,
+    prompt: `둘레의 합이 ${target}cm인 정다각형 두 개를 골라요.`,
     hint: '각 도형의 둘레를 구하고 두 둘레를 더해 보세요.',
   };
 }
