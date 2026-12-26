@@ -1038,6 +1038,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
       let frameIdx = 0;
       const drawSize = st.drawSize;
+      const isCavalry = s.unitClass === 'cavalry';
+      const spriteSize = isCavalry ? 84 : drawSize;
+      // The mounted sheets share a hoof line at y=248 within each 256px frame.
+      const spriteTop = -drawSize / 2 - 4 - (spriteSize - drawSize) * (248 / 256);
       let bobY = 0;
       let lungeX = 0;
       let lungeY = 0;
@@ -1172,10 +1176,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           0,
           256,
           256,
-          -drawSize / 2,
-          -drawSize / 2 - 4,
-          drawSize,
-          drawSize
+          -spriteSize / 2,
+          spriteTop,
+          spriteSize,
+          spriteSize
         );
         ctx.filter = 'none';
       }
@@ -1206,7 +1210,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         const barW = 34;
         const barH = 5.5;
         const bx = -barW / 2;
-        const by = -drawSize * 0.52;
+        const by = isCavalry ? spriteTop - 8 : -drawSize * 0.52;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
         ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
         const lagPct = Math.max(0, Math.min(1, s.displayHp / s.maxHp));
