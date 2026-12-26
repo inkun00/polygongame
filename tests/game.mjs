@@ -197,6 +197,9 @@ try {
   await battleScore(guest).getByText('105').waitFor();
   await home(guest);
   await page.getByText(/대결이 종료됐어요/).waitFor();
+  // Replay the opening set at 320px for a direct comparison with the two-tab run.
+  assert.equal(await page.evaluate(() => localStorage.getItem('royal-battle-question-start-v1')), '18');
+  await page.evaluate(() => localStorage.setItem('royal-battle-question-start-v1', '0'));
   await page.locator('.battle-lobby-opt.is-solo').click();
   const recruits = page.locator('.battle-recruit-btn');
   await recruits.first().waitFor();
@@ -226,7 +229,7 @@ try {
   await page.locator('.battle-recruit-wait').waitFor();
   await ready(page, 'swordsman').waitFor({ timeout: 15000 });
   assert.equal(await recruit(page, 'swordsman').getAttribute('aria-pressed'), 'true');
-  const nextPrompt = page.locator('.battle-quiz-prompt');
+  const nextPrompt = page.locator('[data-activity=mirror] .battle-activity-prompt');
   await nextPrompt.waitFor();
   assert.notEqual(await nextPrompt.innerText(), originalPrompt);
   const secondPrompt = await nextPrompt.innerText();

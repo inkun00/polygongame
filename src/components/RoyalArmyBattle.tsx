@@ -28,7 +28,7 @@ import {
   CLASS_STATS, FIELD_W, FIELD_CENTER, KING_LINE_X, ENEMY_GOAL_X, createGuards,
   GUARD_DAMAGE, guardTarget, getCounterMultiplier, isBow, formationCoverMultiplier, FORMATION_DAMAGE_REDUCTION, type UnitClass,
 } from '../game/battleRules';
-import { createRecruitQuestion, diagonalError, edgeKey, gradeRecruitActivity, type BattlePolygonTile } from '../game/battleCards';
+import { createRecruitQuestion, diagonalError, edgeKey, gradeRecruitActivity, questionLabels, type BattlePolygonTile } from '../game/battleCards';
 import { SOLO_OPENING, soloDifficulty, soloMarchSpeed, soloReinforcements } from '../game/soloBattle';
 
 interface Soldier {
@@ -228,12 +228,28 @@ interface RecruitmentSlot {
   nextQuestionAt: number | null;
 }
 
-function freshRecruitment(previous: RecruitmentSlot[] = []): RecruitmentSlot[] {
+// Advance only on admission. A cancelled lobby and an unpaid attempt don't
+// consume a starting set. Each new game rotates five places in the 13 types.
+const questionKey = 'royal-battle-question-start-v1';
+let nextStart = 0;
+function beginQuestionSet(shared?: number) {
+  let start = shared;
+  if (start === undefined) {
+    try { start = Number(localStorage.getItem(questionKey) ?? nextStart); }
+    catch { start = nextStart; }
+  }
+  if (!Number.isSafeInteger(start) || start < 0 || start > 1_000_000_000) start = 0;
+  nextStart = start + 18;
+  try { localStorage.setItem(questionKey, String(nextStart)); } catch { /* In-memory rotation still works. */ }
+  return start;
+}
+
+function freshRecruitment(previous: RecruitmentSlot[] = [], start = 0): RecruitmentSlot[] {
   return UNIT_CLASSES.map((unitClass, index) => {
     const slot = previous[index];
     if (slot?.nextQuestionAt === null) return { ...slot, question: { ...slot.question } };
-    const generation = slot ? slot.generation + 1 : 0;
-    return { question: createRecruitQuestion(unitClass, generation), generation, nextQuestionAt: null };
+    const generation = slot ? slot.generation + 1 : start;
+    return { question: createRecruitQuestion(unitClass, generation, start), generation, nextQuestionAt: null };
   });
 }
 
@@ -267,6 +283,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const [showStats, setShowStats] = useState(false);
   const [recruitment, setRecruitment] = useState(freshRecruitment);
   const recruitmentRef = useRef(recruitment);
+  const questionStart = useRef(0);
   const recruitClockRef = useRef(0);
   const [recruitClock, setRecruitClock] = useState(0);
   const [selectedClass, setSelectedClass] = useState<UnitClass | null>(null);
@@ -364,7 +381,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setSelectedClass(null);
     clearQuestionInput();
     setShowStats(false);
-    updateRecruitment(freshRecruitment(continueQuestions ? recruitmentRef.current : []));
+    updateRecruitment(freshRecruitment(continueQuestions ? recruitmentRef.current : [], questionStart.current));
   };
 
   useEffect(() => { matchModeRef.current = matchMode; }, [matchMode]);
@@ -402,7 +419,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       const next = slots.map(slot => {
         if (slot.nextQuestionAt === null || slot.nextQuestionAt > clock) return slot;
         const generation = slot.generation + 1;
-        return { question: createRecruitQuestion(slot.question.unitClass, generation), generation, nextQuestionAt: null };
+        return { question: createRecruitQuestion(slot.question.unitClass, generation, questionStart.current), generation, nextQuestionAt: null };
       });
       if (next.some((slot, index) => slot !== slots[index])) updateRecruitment(next);
       if (slots.some(slot => secondsRemaining(slot, before) !== secondsRemaining(slot, clock))) setRecruitClock(clock);
@@ -775,7 +792,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       return;
     }
     if(host){
-      session.send({ type: 'start_match', goalBreak: PVP_BREAKTHROUGH_GOAL });
+      questionStart.current = beginQuestionSet();
+      session.send({ type: 'start_match', goalBreak: PVP_BREAKTHROUGH_GOAL, questionStart: questionStart.current });
       sound.playVictory();
       resetBattlefield('pvp_host');
       setMatchMode('pvp_host');
@@ -798,6 +816,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       return;
     }
     if(msg.type==='start_match'&&session.role==='guest'){
+      if (ready.current) questionStart.current = beginQuestionSet(msg.questionStart);
       ready.current?.(true);
       return;
     }
@@ -839,6 +858,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     sound.playClick();
     p2pRef.current?.destroy();
     p2pRef.current = null;
+    questionStart.current = beginQuestionSet();
     resetBattlefield('solo');
     setMatchMode('solo');
   };
@@ -2850,7 +2870,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                   <strong className="battle-recruit-name">{st.label}</strong>
                   <span className="battle-recruit-role">{st.strongVs.map(type => CLASS_STATS[type].label).join('·')}에 강함</span>
                 </span>
-                <span className="battle-recruit-time">{cooling ? `남은 ${remaining}초` : `기본 ${st.recruitCooldown}초`}</span>
+                <span className="battle-recruit-time">{cooling ? `남은 ${remaining}초` : `${questionLabels[tile.kind]} ${st.recruitCooldown}초`}</span>
                 {cooling && <span className="battle-recruit-progress" aria-hidden="true" style={{ width: `${100 * remaining / st.recruitCooldown}%` }} />}
               </button>
             );
@@ -2882,13 +2902,13 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         ) : activeTile.activity ? (
           <BattleRecruitActivity key={activeTile.id} activity={activeTile.activity} unitClass={activeTile.unitClass}
             summonCount={activeTile.summonCount} status={activityStatus}
-            onSubmit={answer => submitRecruitActivity(activeTile, answer)} />
+            onEdit={() => setActivityStatus('')} onSubmit={answer => submitRecruitActivity(activeTile, answer)} />
         ) : activeTile.kind === 'shape' ? (
           <div className="battle-quiz-pad battle-shape-pad">
             <div className="battle-quiz-qcol">
               <p className="battle-quiz-prompt">{activeTile.prompt}</p>
               <span className="battle-quiz-unit">
-                <GameIcon name={activeTile.unitClass} size={18} /> 검병 +{activeTile.summonCount}
+                <GameIcon name={activeTile.unitClass} size={18} /> {CLASS_STATS[activeTile.unitClass].label} +{activeTile.summonCount}
               </span>
             </div>
             <div className="battle-shape-options">

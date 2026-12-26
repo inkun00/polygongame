@@ -145,10 +145,11 @@ function checkFigures(figures) {
 }
 
 for (const unit of units) {
-  const questions = Array.from({ length: 86 }, (_, generation) => createRecruitQuestion(unit, generation));
-  const firstKind = unit === 'swordsman' ? 'shape' : unit === 'longbow' ? 'fan' : 'diagonal';
-  assert.deepEqual(questions.slice(0, 5).map(question => question.kind), [firstKind, 'quiz', 'sort', 'outline', 'match']);
-  assert.deepEqual(new Set(questions.map(question => question.kind)), new Set(['diagonal', 'quiz', 'fan', 'shape', 'sort', 'outline', 'match']));
+  const questions = Array.from({ length: 13 * 12 }, (_, generation) => createRecruitQuestion(unit, generation));
+  const kinds = ['diagonal','quiz','fan','shape','sort','outline','match','split','order','mosaic','mirror','audit','pair'];
+  for (let i=0; i<questions.length; i+=13) {
+    assert.deepEqual(new Set(questions.slice(i,i+13).map(q=>q.kind)),new Set(kinds));
+  }
   assert.equal(new Set(questions.map(question => question.id)).size, questions.length);
   assert.equal(new Set(questions.map(question => question.summonCount)).size, 1);
   assert.equal(new Set(questions.filter(question => question.quiz).map(question => question.quiz.prompt)).size, 12);
@@ -166,7 +167,49 @@ for (const unit of units) {
     if (question.activity) {
       const activity = question.activity;
       assert.equal(question.kind, activity.kind);
-      if (activity.kind === 'outline') {
+      if (activity.kind === 'split') {
+        let solutions = 0;
+        for (let a=0;a<activity.sides;a++) for (let b=0;b<activity.sides;b++) {
+          const d=Math.abs(b-a);
+          const correct=Math.min(d,activity.sides-d)+1===activity.small &&
+            (activity.anchor===undefined || [a,b].includes(activity.anchor));
+          assert.equal(gradeRecruitActivity(activity,[a,b]),correct);
+          if(correct) solutions++;
+        }
+        assert.ok(solutions>=2);
+      } else if (activity.kind === 'mosaic' || activity.kind === 'mirror') {
+        const {answer} = activity;
+        assert.ok(gradeRecruitActivity(activity, [...answer].reverse()));
+        assert.ok(!gradeRecruitActivity(activity, answer.slice(1)));
+        assert.ok(!gradeRecruitActivity(activity, answer.map(()=>answer[0])));
+        assert.ok(!gradeRecruitActivity(activity, [...answer.slice(1),16]));
+        if(activity.kind==='mirror') {
+          assert.ok(gradeRecruitActivity(activity,activity.source.map(i=>activity.vertical ?
+            i+3-2*(i%4) : i+12-8*Math.floor(i/4))));
+        }
+      } else if (activity.kind === 'order' || activity.kind === 'pair') {
+        checkFigures(activity.figures);
+        assert.ok(gradeRecruitActivity(activity,activity.answer));
+        assert.ok(!gradeRecruitActivity(activity,activity.answer.slice(1)));
+        assert.ok(!gradeRecruitActivity(activity,activity.answer.map(()=>activity.answer[0])));
+        assert.equal(gradeRecruitActivity(activity,[...activity.answer].reverse()),activity.kind==='pair');
+        const costs=activity.figures.map(f=>f.points.length*f.length);
+        if(activity.kind==='pair') {
+          for(let i=0;i<4;i++) for(let j=i+1;j<4;j++) {
+            assert.equal(gradeRecruitActivity(activity,[i,j]),costs[i]+costs[j]===activity.target);
+          }
+        } else {
+          const values=activity.answer.map(i=>activity.metric==='perimeter'?costs[i]:
+            activity.metric==='side'?activity.figures[i].length:activity.figures[i].points.length);
+          assert.equal(new Set(values).size,3);
+          assert.deepEqual(values,[...values].sort((a,b)=>activity.descending?b-a:a-b));
+        }
+      } else if (activity.kind==='audit') {
+        checkFigures([activity.figure]);
+        assert.equal(activity.choices.length,3);
+        assert.equal(activity.choices.filter((_,i)=>gradeRecruitActivity(activity,[i])).length,1);
+        assert.ok(!gradeRecruitActivity(activity,[activity.error,activity.error]));
+      } else if (activity.kind === 'outline') {
         assert.equal(activity.points.length, 16);
         assert.ok(activity.points.flat().every(value => Number.isInteger(value) && value >= 0 && value <= 3));
         assert.ok(activity.anchors.length === 1 || activity.anchors.length === 2);
@@ -215,18 +258,37 @@ for (const unit of units) {
   }
 }
 
-const firstSort = createRecruitQuestion('spearman', 2).activity;
+for(let g=0;g<156;g++){
+  const set = units.map(unit=>createRecruitQuestion(unit,g));
+  assert.equal(new Set(set.map(q=>q.kind)).size,6);
+  assert.ok(set.every(q=>q.kind!==createRecruitQuestion(q.unitClass,g+18).kind));
+}
+const sequences = new Set();
+for (let round = 0; round < 13; round++) {
+  const start = round * 18;
+  const order = Array.from({length:13}, (_,i)=>createRecruitQuestion('archer', start+i, start).kind);
+  assert.equal(new Set(order).size,13);
+  const first = order.indexOf('split');
+  sequences.add(order.slice(first).concat(order.slice(0,first)).join(','));
+}
+assert.equal(sequences.size,7);
+const firstSort = createRecruitQuestion('spearman', 1).activity;
 assert.deepEqual(firstSort.answer, firstSort.figures.flatMap(({ path }, index) => path ? [] : [index]));
-const firstMatch = createRecruitQuestion('spearman', 4).activity;
+const firstMatch = createRecruitQuestion('spearman', 7).activity;
 assert.ok(gradeRecruitActivity(firstMatch, firstMatch.figures.map(({ points }) => firstMatch.choices.indexOf(`변이 ${points.length}개`))));
 const firstOutline = createRecruitQuestion('spearman', 3).activity;
 assert.ok(gradeRecruitActivity(firstOutline, [0, 3, 12, 0]));
 assert.ok(gradeRecruitActivity(firstOutline, [1, 4, 0, 1]));
 assert.ok(!gradeRecruitActivity(firstOutline, [0, 1, 2, 0]));
 assert.ok(!gradeRecruitActivity(firstOutline, [0, 3, 15, 12, 0]));
-const twoAnchors = createRecruitQuestion('spearman', 10).activity;
+const twoAnchors = createRecruitQuestion('spearman', 16).activity;
 assert.ok(gradeRecruitActivity(twoAnchors, [0, 3, 15, 12, 0]));
 assert.ok(!gradeRecruitActivity(twoAnchors, [0, 2, 10, 8, 0]));
 assert.ok(!gradeRecruitActivity(twoAnchors, [0, 15, 3, 12, 0]));
 assert.ok(!gradeRecruitActivity(twoAnchors, [0, 3, 3, 12, 0]));
-console.log('PASS 여섯 병종별 86개 연속 문제, 분류·외곽선·특징 연결의 다양성과 판정');
+const fence = {...createRecruitQuestion('spearman',6).activity, count:4, perimeter:10};
+assert.ok(gradeRecruitActivity(fence,[0,1,2,3]));
+assert.ok(gradeRecruitActivity(fence,[4,5,6,10]));
+assert.ok(!gradeRecruitActivity(fence,[0,1,4,5]));
+assert.ok(!gradeRecruitActivity(fence,[0,1,14,15]));
+console.log('PASS 여섯 병종별 156문항, 13유형 순환 및 조작·복수 정답·오답 판정');

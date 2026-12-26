@@ -66,7 +66,7 @@ export interface BattleNetSnapshot {
 export type BattleP2PMessage =
   | { type: 'hello'; role: 'host' | 'guest' }
   | { type: 'guest_ready' }
-  | { type: 'start_match'; goalBreak: number }
+  | { type: 'start_match'; goalBreak: number; questionStart?: number }
   | {
       type: 'guest_summon';
       unitClass: BattleUnitClass;
