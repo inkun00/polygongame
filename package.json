@@ -10,7 +10,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.121.0",
     "firebase": "^13.5.1",
     "peerjs": "^1.5.5",
     "react": "^18.3.1",
