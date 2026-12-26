@@ -20,12 +20,18 @@ const originY = 26;
 const width = 224;
 const frameHeight = 338;
 
-// Follow the sloping coping stones, closing ranks when the top is cropped.
+// Longbows stand on the parapet and gun crews use the walkway behind them.
+// Both ranks follow the slope of their own gate as the question panel opens.
 export function guardPost(dark: boolean, slot: number, crop: number) {
   const gate = dark ? gates.enemy : gates.ally;
-  const size = Math.min(46, Math.max(28, (gate.y + gate.span - crop) / 3));
-  const y = gate.y + gate.span - 6 - (2 - slot) * (size - 4);
-  return { inward: gate.x - gate.parapet * (y - gate.y) + 1, y, size };
+  const cannon = slot >= 3;
+  const bottom = Math.max(gate.y + gate.span - 6, Math.min(242, crop + 97));
+  const step = Math.min(44, (bottom - crop - 5) / 3);
+  const size = cannon ? step : step + 3;
+  const rear = bottom - 2 * step;
+  const y = cannon ? Math.max(crop + size + 2, rear - 19) + (slot - 3) * step : rear + slot * step;
+  const inward = gate.x - gate.parapet * (Math.min(y, gate.y + gate.span) - gate.y) + 1;
+  return { inward: inward - (cannon ? step * 0.96 : 0), y, size };
 }
 
 export function createGateRenderer(dark: boolean, anchorX: number, anchorY: number) {

@@ -161,25 +161,37 @@ export function formationCoverMultiplier(target: FormationUnit, troops: readonly
 }
 
 // Guards share the wall's health. They never join the marching army.
-export const GUARD_DAMAGE = CLASS_STATS.archer.baseDmg * 2;
+export const ARTILLERY_MIN_RANGE = 115;
+export const GUARD_DAMAGE = {
+  longbow: CLASS_STATS.longbow.baseDmg * 2,
+  artillery: CLASS_STATS.artillery.baseDmg,
+};
+export interface WallGuard {
+  team: Team;
+  slot: number;
+  unitClass: keyof typeof GUARD_DAMAGE;
+  cooldown: number;
+}
 
-export function createGuards() {
+export function createGuards(): WallGuard[] {
+  const defenders = ['longbow', 'longbow', 'longbow', 'artillery', 'artillery'] as const;
   return (['ally', 'enemy'] as const).flatMap(team =>
-    [0, 1, 2].map(slot => ({ team, slot, cooldown: 0 }))
+    defenders.map((unitClass, slot) => ({ team, slot, unitClass, cooldown: 0 }))
   );
 }
 
 export function guardTarget<T extends { team: Team; x: number; dying: boolean }>(
-  team: Team, hp: number, troops: T[]
+  { team, unitClass }: WallGuard, hp: number, troops: T[]
 ): T | undefined {
   if (hp <= 0) return;
   const wall = team === 'ally' ? KING_LINE_X : ENEMY_GOAL_X;
+  const minRange = unitClass === 'artillery' ? ARTILLERY_MIN_RANGE : 0;
   let nearest: T | undefined;
-  let distance = CLASS_STATS.archer.range;
+  let distance = CLASS_STATS[unitClass].range;
   for (const troop of troops) {
     if (troop.team === team || troop.dying) continue;
     const gap = Math.abs(troop.x - wall);
-    if (gap <= distance) {
+    if (gap >= minRange && gap <= distance) {
       distance = gap;
       nearest = troop;
     }

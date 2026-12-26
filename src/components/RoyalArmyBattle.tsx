@@ -26,7 +26,7 @@ import { BattleRecruitActivity } from './BattleRecruitActivity';
 
 import {
   CLASS_STATS, FIELD_W, FIELD_CENTER, KING_LINE_X, ENEMY_GOAL_X, createGuards,
-  GUARD_DAMAGE, guardTarget, getCounterMultiplier, isBow, formationCoverMultiplier, FORMATION_DAMAGE_REDUCTION, type UnitClass,
+  ARTILLERY_MIN_RANGE, GUARD_DAMAGE, guardTarget, type WallGuard, getCounterMultiplier, isBow, formationCoverMultiplier, FORMATION_DAMAGE_REDUCTION, type UnitClass,
 } from '../game/battleRules';
 import { createRecruitQuestion, diagonalError, edgeKey, gradeRecruitActivity, questionLabels, recruitHint, type BattlePolygonTile } from '../game/battleCards';
 import { SOLO_OPENING, soloDifficulty, soloMarchSpeed, soloReinforcements } from '../game/soloBattle';
@@ -81,7 +81,16 @@ interface Projectile {
   aoeRadius: number;
 }
 
+// Render from the local parapet, even when the other device shows a different crop.
+function guardOrigin(team: Projectile['team'], slot: number, cannon: boolean, crop: number) {
+  const dark = team === 'enemy';
+  const post = guardPost(dark, slot, crop);
+  const x = post.inward + post.size * (cannon ? 0.38 : 0.21);
+  return { startX: dark ? FIELD_W - x : x, startY: post.y - post.size * (cannon ? 0.4 : 0.54) };
+}
+
 interface CannonEffect {
+  guard?: Pick<Projectile, 'team' | 'guardSlot'>;
   kind: 'shot' | 'impact';
   x: number;
   y: number;
@@ -165,7 +174,6 @@ const LANE_MIN_Y = 150;
 const LANE_MAX_Y = 314;
 const DEATH_DURATION = 1.1;
 const ARTILLERY_DEPLOY_TIME = 1.45; // Seconds to unpack & aim cannon after moving!
-const ARTILLERY_MIN_RANGE = 115; // Minimum firing range: artillery cannot attack close-range enemies!
 const CANNON_RECOIL_TIME = 0.72;
 const MAX_CANNON_EFFECTS = 40;
 const WALL_TARGET_RIGHT = -1; // Enemy / Guest fortress wall at x = ENEMY_GOAL_X
@@ -585,6 +593,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     if (effects.length >= MAX_CANNON_EFFECTS) effects.shift();
     effects.push({
       kind, age, seed: projectile.id, wall: cannonHitsWall(projectile),
+      guard: shot && projectile.guardSlot != null ? {team:projectile.team, guardSlot:projectile.guardSlot} : undefined,
       x: shot ? projectile.startX : projectile.targetX,
       y: shot ? projectile.startY : projectile.targetY,
       // The flash follows the painted barrel; the arriving ball follows the arc's tangent.
@@ -1011,21 +1020,23 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     let snapTick = 0;
     let visualTime = 0;
 
-    const launchProjectile = (unit: Soldier, targetX: number, targetY: number, targetId: number, distance: number) => {
+    const launchProjectile = (unit: Soldier | WallGuard, targetX: number, targetY: number, targetId: number, distance: number, crop = 0) => {
       const isCannon = unit.unitClass === 'artillery';
-      const facing = Math.abs(unit.aimX) > 0.25 ? Math.sign(unit.aimX) : unit.team === 'ally' ? 1 : -1;
+      const stationary = 'slot' in unit;
+      const facing = !stationary && Math.abs(unit.aimX) > 0.25 ? Math.sign(unit.aimX) : unit.team === 'ally' ? 1 : -1;
       const projectile: Projectile = {
         id: ++projUid,
         team: unit.team,
         kind: isCannon ? 'cannonball' : 'arrow',
         sourceClass: unit.unitClass,
-        // The braced cannon sprite places the barrel opening at this offset.
-        startX: unit.x + (isCannon ? facing * 27 : unit.aimX * 16),
-        startY: unit.y + (isCannon ? 2 : -10),
+        ...(stationary ? { guardSlot: unit.slot, ...guardOrigin(unit.team, unit.slot, isCannon, crop) } : {
+          startX: unit.x + (isCannon ? facing * 27 : unit.aimX * 16),
+          startY: unit.y + (isCannon ? 2 : -10),
+        }),
         targetX, targetY, targetId, t: 0,
         duration: isCannon ? Math.max(0.45, distance / 270) : Math.max(0.26, distance / 390),
         arcHeight: isCannon ? 68 : unit.unitClass === 'longbow' ? 58 : 34,
-        baseDmg: CLASS_STATS[unit.unitClass].baseDmg,
+        baseDmg: stationary ? GUARD_DAMAGE[unit.unitClass] : CLASS_STATS[unit.unitClass].baseDmg,
         aoeRadius: isCannon ? 70 : 0,
       };
       projectilesRef.current.push(projectile);
@@ -1757,23 +1768,18 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         }
       }
 
-      // Only the host (or solo simulation) may fire the six stationary bows.
+      // Wall defenders are already deployed. Guests render the host's shots.
       for (const guard of guardsRef.current) {
         const dark = guard.team === 'enemy';
         const hp = dark ? enemyWallHpRef.current : allyWallHpRef.current;
         guard.cooldown -= dt;
         if (guard.cooldown > 0 || wallCollapseRef.current) continue;
-        const target = guardTarget(guard.team, hp, units);
+        const target = guardTarget(guard, hp, units);
         if (!target) continue;
-        const post = guardPost(dark, guard.slot, crop);
-        const st = CLASS_STATS.archer;
+        const st = CLASS_STATS[guard.unitClass];
         guard.cooldown = dark && !isPvpHost ? st.cdEnemy : st.cdAlly;
-        projectilesRef.current.push({
-          id: ++projUid, kind: 'arrow', team: guard.team, sourceClass: 'archer', guardSlot: guard.slot,
-          startX: dark ? FIELD_W - post.inward : post.inward, startY: post.y - post.size / 2,
-          targetX: target.x, targetY: target.y, targetId: target.id,
-          t: 0, duration: 0.5, arcHeight: 23, baseDmg: GUARD_DAMAGE, aoeRadius: 0,
-        });
+        const distance = Math.abs(target.x - (dark ? ENEMY_GOAL_X : KING_LINE_X));
+        launchProjectile(guard, target.x, target.y, target.id, distance, crop);
       }
 
       // Step arcing projectiles (Arrows & AoE Cannonballs)
@@ -1809,7 +1815,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               units.find((c) => !c.dying && c.team !== pr.team && Math.hypot(c.x - pr.targetX, c.y - pr.targetY) < 32);
             if (hit) {
               spawnSparks(hit.x, hit.y, pr.team === 'ally' ? '#fde047' : '#f87171', 6);
-              applyDamage(pr.sourceClass, pr.team, pr.startX, pr.startY, hit, pr.baseDmg, 38);
+              // Wall knockback must not depend on the host's viewport crop.
+              const origin = pr.guardSlot == null ? pr : guardOrigin(pr.team, pr.guardSlot, false, 0);
+              applyDamage(pr.sourceClass, pr.team, origin.startX, origin.startY, hit, pr.baseDmg, 38);
             }
           }
           continue;
@@ -2158,28 +2166,32 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         rightCollapseT
       );
 
-      const guardSheet = combatSheets.archer;
-      if (guardSheet.complete && guardSheet.naturalWidth) {
-        for (const guard of guardsRef.current) {
-          const dark = guard.team === 'enemy';
-          if ((dark ? enemyWallHpRef.current : allyWallHpRef.current) <= 0) continue;
-          const post = guardPost(dark, guard.slot, crop);
-          if (multiplayer && !inView(dark ? FIELD_W - post.inward : post.inward, 160)) continue;
-          const shot = projectilesRef.current.find(p => p.team === guard.team && p.guardSlot === guard.slot);
-          const frame = shot ? (shot.t < 0.5 ? 2 : 3) : 0;
-          ctx.save();
-          ctx.translate(dark ? FIELD_W - post.inward : post.inward, post.y);
-          if (dark) {
-            ctx.scale(-1, 1);
-            ctx.filter = 'sepia(0.55) hue-rotate(-52deg) saturate(2.5) brightness(0.86) contrast(1.12)';
-          }
-          ctx.fillStyle = '#24141088';
-          ctx.beginPath();
-          ctx.ellipse(0, -1, post.size * 0.25, 3, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.drawImage(guardSheet, frame * 256, 0, 256, 256, -post.size / 2, -post.size, post.size, post.size);
-          ctx.restore();
+      for (const guard of guardsRef.current) {
+        const dark = guard.team === 'enemy';
+        if ((dark ? enemyWallHpRef.current : allyWallHpRef.current) <= 0) continue;
+        const sheet = combatSheets[guard.unitClass];
+        if (!sheet.complete || !sheet.naturalWidth) continue;
+        const post = guardPost(dark, guard.slot, crop);
+        const x = dark ? FIELD_W - post.inward : post.inward;
+        if (multiplayer && !inView(x, 160)) continue;
+        const shot = projectilesRef.current.find(p => p.team === guard.team && p.guardSlot === guard.slot);
+        const cannon = guard.unitClass === 'artillery';
+        const age = shot ? shot.t * shot.duration : Infinity;
+        const frame = cannon ? (age < 0.055 && !reducedMotion ? 2 : age < 0.25 ? 3 : 0)
+          : age < 0.13 ? 2 : age < 0.34 ? 3 : 0;
+        ctx.save();
+        ctx.translate(x, post.y);
+        if (dark) {
+          ctx.scale(-1, 1);
+          ctx.filter = 'sepia(0.55) hue-rotate(-52deg) saturate(2.5) brightness(0.86) contrast(1.12)';
         }
+        ctx.fillStyle = '#24141088';
+        ctx.beginPath();
+        ctx.ellipse(0, -2, post.size * (cannon ? 0.39 : 0.25), 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (cannon && !reducedMotion) ctx.translate(-4 * Math.max(0, 1 - age / 0.35), 0);
+        ctx.drawImage(sheet, frame * 256, 0, 256, 256, -post.size / 2, -post.size, post.size, post.size);
+        ctx.restore();
       }
 
       const drawWallHpBar = (wx: number, hp: number, maxHp: number, label: string, color: string, flash: number) => {
@@ -2187,8 +2199,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         const bw = 116;
         const bh = 12;
         // Move to the tower, below the king's feet on the shortest screens.
-        const by = crop > 66 ? 249 : Math.round(24 + crop);
-        if (crop > 6) wx += wx < FIELD_W / 2 ? -110 : 110;
+        const by = crop > 66 ? Math.min(249, FIELD_H - crop - 16) : Math.round(24 + crop);
+        if (crop > 6) wx = wx < FIELD_W / 2 ? 72 : FIELD_W - 72;
         const bx = wx - bw / 2;
         ctx.save();
         ctx.fillStyle = flash > 0 ? 'rgba(254, 240, 138, 0.95)' : 'rgba(15, 23, 42, 0.92)';
@@ -2256,18 +2268,12 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
       // Projectiles (Arcing Arrows & Explosive Cannonballs)
       for (const pr of projectilesRef.current) {
+        const { startX, startY } = pr.guardSlot == null ? pr :
+          guardOrigin(pr.team, pr.guardSlot, pr.kind === 'cannonball', crop);
         if (pr.kind === 'cannonball') {
-          const x = pr.startX + (pr.targetX - pr.startX) * pr.t;
-          if (inView(x, 55)) drawCannonProjectile(ctx, { ...pr, progress: pr.t }, reducedMotion);
+          const x = startX + (pr.targetX - startX) * pr.t;
+          if (inView(x, 55)) drawCannonProjectile(ctx, { ...pr, startX, startY, progress: pr.t }, reducedMotion);
           continue;
-        }
-        // Each player can see a different crop of the same parapet.
-        let { startX, startY } = pr;
-        if (pr.guardSlot !== undefined) {
-          const dark = pr.team === 'enemy';
-          const post = guardPost(dark, pr.guardSlot, crop);
-          startX = dark ? FIELD_W - post.inward : post.inward;
-          startY = post.y - post.size / 2;
         }
         const t = Math.max(0, Math.min(1, pr.t));
         const px = startX + (pr.targetX - startX) * t;
@@ -2301,6 +2307,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       const activeCannonEffects: CannonEffect[] = [];
       for (const effect of cannonEffectsRef.current) {
         const shot = effect.kind === 'shot';
+        if (effect.guard?.guardSlot != null) {
+          const muzzle = guardOrigin(effect.guard.team, effect.guard.guardSlot, true, crop);
+          effect.x = muzzle.startX;
+          effect.y = muzzle.startY;
+        }
         if (inView(effect.x, shot ? 110 : 135)) {
           if (shot) drawCannonShot(ctx, { ...effect, reducedMotion });
           else drawCannonImpact(ctx, { ...effect, reducedMotion });
@@ -2894,6 +2905,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 </div>
               );
             })}
+            <p>성벽 수비대 · 장궁병 3명(공격력 {GUARD_DAMAGE.longbow})과 포병 2명(공격력 {GUARD_DAMAGE.artillery})이 성벽을 지켜요.</p>
             <p>창병이나 검병이 가까운 앞줄에 있으면 뒤의 궁병·장궁병·포병이 받는 피해가 {FORMATION_DAMAGE_REDUCTION}% 줄어요.</p>
           </div>
         ) : !activeTile ? (

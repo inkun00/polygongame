@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CLASS_STATS, formationCoverMultiplier, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget, GUARD_DAMAGE } from '../src/game/battleRules.ts';
+import { CLASS_STATS, formationCoverMultiplier, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget, GUARD_DAMAGE, ARTILLERY_MIN_RANGE } from '../src/game/battleRules.ts';
 import { createRecruitQuestion, diagonalError, edgeKey, gradeRecruitActivity } from '../src/game/battleCards.ts';
 import { guardPost } from '../src/game/castleGate.ts';
 import { SOLO_OPENING, soloDifficulty, soloReinforcements, soloMarchSpeed } from '../src/game/soloBattle.ts';
@@ -59,27 +59,38 @@ console.log('PASS 솔로 증원과 상성 대응, 후반 난이도 상한');
 const guards = createGuards();
 assert.equal(archer.baseDmg, 1.4);
 assert.equal(longbow.baseDmg, 2.1);
-assert.equal(GUARD_DAMAGE, 2 * archer.baseDmg);
+assert.equal(GUARD_DAMAGE.longbow, 2 * longbow.baseDmg);
+assert.equal(GUARD_DAMAGE.artillery, artillery.baseDmg);
+assert.equal(guards.length,10);
 for (const team of ['ally', 'enemy']) {
   const posts = guards.filter(g => g.team === team);
-  assert.deepEqual(posts.map(g => g.slot), [0, 1, 2]);
-  for (const crop of [0, 65, 95, 110]) {
+  assert.deepEqual(posts.map(g => g.slot), [0, 1, 2, 3, 4]);
+  assert.deepEqual(posts.map(g => g.unitClass), ['longbow','longbow','longbow','artillery','artillery']);
+  for (const crop of [0, 45, 65, 95, 110, 142, 165, 178]) {
     const layout = posts.map(g => guardPost(team === 'enemy', g.slot, crop));
-    assert.ok(layout[0].y - layout[0].size >= crop);
-    assert.ok(layout[0].inward > layout[1].inward && layout[1].inward > layout[2].inward);
-    assert.ok(layout[2].y <= 200);
+    for (const [i,post] of layout.entries()) {
+      assert.ok(post.y - post.size >= crop - 1 && post.y <= 440 - crop, JSON.stringify(post));
+      for (const other of layout.slice(0,i)) {
+        assert.ok(Math.hypot(post.inward-other.inward,post.y-other.y) > .7*Math.min(post.size,other.size));
+      }
+    }
   }
   const wall = team === 'ally' ? 212 : FIELD_W - 212;
   const dir = team === 'ally' ? 1 : -1;
-  const foe = { team: team === 'ally' ? 'enemy' : 'ally', dying: false, x: wall + dir * archer.range };
-  assert.equal(guardTarget(team, 120, [foe]), foe);
-  assert.equal(guardTarget(team, 0, [foe]), undefined);
-  assert.equal(guardTarget(team, 120, [
-    {...foe, x: foe.x + dir}, {...foe, team}, {...foe, dying:true}
-  ]), undefined);
-  assert.equal(guardTarget(team, 120, []), undefined);
+  for (const guard of posts) {
+    const range = CLASS_STATS[guard.unitClass].range;
+    const at = gap => ({team:team==='ally'?'enemy':'ally', dying:false, x:wall+dir*gap});
+    const foe = at(range);
+    assert.equal(guardTarget(guard,120,[foe]),foe);
+    assert.equal(guardTarget(guard,0,[foe]),undefined);
+    assert.equal(guardTarget(guard,120,[at(range+1),{...foe,team},{...foe,dying:true}]),undefined);
+    assert.equal(guardTarget(guard,120,[]),undefined);
+    const close=at(ARTILLERY_MIN_RANGE-1);
+    const edge=at(ARTILLERY_MIN_RANGE);
+    assert.equal(guardTarget(guard,120,[close,foe,edge]),guard.unitClass==='artillery'?edge:close);
+  }
 }
-console.log('PASS 성벽마다 수비 궁병 3명, 피아·사거리·성벽 붕괴 판정');
+console.log('PASS 성벽마다 장궁병 3명과 포병 2명, 최소·최대 사거리, 피아·붕괴 판정');
 
 assert.deepEqual(Object.fromEntries(units.map(type => [type, CLASS_STATS[type].recruitCooldown])), {
   spearman: 8, archer: 10, cavalry: 19, swordsman: 7, longbow: 12, artillery: 18,

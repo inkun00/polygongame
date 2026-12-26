@@ -5,10 +5,11 @@ const unit = {id: 307, team: 'enemy', unitClass: 'cavalry', x: 3300.8, y: 190.3,
   vx: -112, vy: 5, hp: 17.2, maxHp: 24, aimX: -0.89, aimY: 0.12,
   inCombat: true, windupTimer: 0.15, strikeTimer: 0.23, recoilTimer: 0.48, deployTimer: 0.88,
   deployed: true, hitFlash: 0.11, dying: true, deathTimer: 0.42, deathDir: -1, stridePhase: 2.48 };
-const arrow = {id:15,team:'ally',kind:'arrow',sourceClass:'archer',guardSlot:0,startX:212,startY:135,
+const arrow = {id:15,team:'ally',kind:'arrow',sourceClass:'longbow',guardSlot:0,startX:212,startY:135,
   targetX:410,targetY:203,t:0.25,arcHeight:23,duration:0.5,targetId:307};
 const snap = {seq: 3,timeMs: 100, units:[unit,{...unit,id:389,team:'ally',dying:false,deployed:false,inCombat:false}],
-  projectiles:[arrow, {...arrow,id:16,team:'enemy',kind:'cannonball',targetId:-2,guardSlot:undefined,sourceClass:'artillery',duration:1.256}],
+  projectiles:[arrow, {...arrow,id:17,team:'enemy',kind:'cannonball',targetId:307,guardSlot:4,sourceClass:'artillery',duration:0.94},
+    {...arrow,id:16,team:'enemy',kind:'cannonball',targetId:-2,guardSlot:undefined,sourceClass:'artillery',duration:1.256}],
   hostBreak:0,guestBreak:0,goalBreak:5,hostWallHp:91,hostWallMaxHp:160,guestWallHp:86,guestWallMaxHp:160,
   hostScore:498,guestScore:300,hostCount:1,guestCount:1,banner:'검병 출격!'};
 assert.deepEqual(unpackSnapshot(packSnapshot(snap)),snap);

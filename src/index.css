@@ -3831,9 +3831,9 @@ body,
 
 .battle-king-left-pos {
   position: absolute;
-  left: 118px;
-  top: 41%;
-  transform: translate(-50%, -50%);
+  left: 91px;
+  bottom: 222px;
+  transform: translateX(-50%);
   z-index: 7;
   pointer-events: none;
 }
@@ -3841,17 +3841,26 @@ body,
 /* The right parapet sits higher than the royal tower, just behind the brazier. */
 .battle-king-right-pos {
   position: absolute;
-  right: 101px;
-  /* Anchor the boots to the parapet and leave 4px above the crown on short screens. */
-  bottom: calc(50% + 35px);
+  right: 74px;
+  bottom: 254px;
   transform: translateX(50%);
   z-index: 7;
   height: 76px;
-  height: clamp(44px, 50cqh - 39px, 76px);
   aspect-ratio: 256 / 280;
   background-image: url('/assets/orc-king-sheet.webp');
   filter: drop-shadow(1px 2px 1px #180e17aa);
   animation: orcKingWatch 2.8s steps(1) infinite;
+}
+
+@container (max-height: 240px) {
+  .battle-king-left-pos, .battle-king-right-pos {
+    bottom: min(220px, 50cqh + 174px);
+    height: clamp(40px, 30cqh, 64px) !important;
+    width: auto !important;
+    aspect-ratio: 256 / 280;
+  }
+  .battle-king-right-pos { right: 64px; }
+  .battle-king-left-pos { left: 84px; }
 }
 
 @keyframes orcKingWatch {
@@ -5487,6 +5496,9 @@ button:focus-visible {
 .battle-back-btn { padding: 7px 14px; cursor: pointer; }
 @media (max-width: 480px) and (max-height: 690px) {
   .battle-top-bar .mine-mission-title { display: none; }
+  /* Leave room for both ranks of wall defenders while a question is open. */
+  .battle-bottom-dock:has(#battle-recruit-question:not(:empty)) .battle-recruit-btn { min-height: 43px; gap: 2px; padding-block: 3px; }
+  .battle-bottom-dock:has(#battle-recruit-question:not(:empty)) .battle-recruit-role { display: none; }
   .battle-unit-guide { max-height: 24dvh; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #cba84d #182337; }
 }
 
