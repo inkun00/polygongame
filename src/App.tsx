@@ -180,9 +180,10 @@ export default function App() {
     if (!next) sound.playClick();
   };
 
-  const handleMistake = useCallback((reason: string) => {
+  const handleMistake = useCallback((reason: string, feedback: 'toast' | 'inline' = 'toast') => {
     setMistakes((m) => m + 1);
-    showToast(`⚠️ ${reason}`, 'err');
+    if (feedback === 'toast') showToast(`⚠️ ${reason}`, 'err');
+    else setToast(null);
   }, [showToast]);
 
   const handleSubgameComplete = useCallback(

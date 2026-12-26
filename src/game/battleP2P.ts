@@ -37,7 +37,9 @@ export interface NetProjectileState {
   startY: number;
   targetX: number;
   targetY: number;
+  targetId?: number | null;
   t: number;
+  duration?: number;
   arcHeight: number;
 }
 

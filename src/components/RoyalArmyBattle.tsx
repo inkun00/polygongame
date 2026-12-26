@@ -13,16 +13,21 @@ import {
 } from '../game/battleP2P';
 import { buildComboPopup, computeComboBonus, type ComboPopupState } from '../game/combo';
 import { createGateRenderer, guardPost } from '../game/castleGate';
+import { drawSiegeWallFire } from '../game/siegeWallFire';
+import {
+  CANNON_IMPACT_DURATION, CANNON_SHOT_DURATION, drawCannonImpact, drawCannonProjectile, drawCannonShot,
+} from '../game/siegeCannonEffects';
 import { WebGLStagePresenter } from '../game/webglRenderer';
 import { ComboHitOverlay } from './ComboHitOverlay';
 import { GameIcon } from './GameIcon';
 import { KingSprite } from './KingSprite';
+import { BattleRecruitActivity } from './BattleRecruitActivity';
 
 import {
   CLASS_STATS, FIELD_W, FIELD_CENTER, KING_LINE_X, ENEMY_GOAL_X, createGuards,
   GUARD_DAMAGE, guardTarget, getCounterMultiplier, isBow, formationCoverMultiplier, FORMATION_DAMAGE_REDUCTION, type UnitClass,
 } from '../game/battleRules';
-import { createRecruitQuestion, diagonalError, edgeKey, type BattlePolygonTile } from '../game/battleCards';
+import { createRecruitQuestion, diagonalError, edgeKey, gradeRecruitActivity, type BattlePolygonTile } from '../game/battleCards';
 import { SOLO_OPENING, soloDifficulty, soloMarchSpeed, soloReinforcements } from '../game/soloBattle';
 
 interface Soldier {
@@ -73,6 +78,16 @@ interface Projectile {
   arcHeight: number;
   baseDmg: number;
   aoeRadius: number;
+}
+
+interface CannonEffect {
+  kind: 'shot' | 'impact';
+  x: number;
+  y: number;
+  angle: number;
+  age: number;
+  seed: number;
+  wall: boolean;
 }
 
 interface SlashArc {
@@ -150,12 +165,18 @@ const LANE_MAX_Y = 314;
 const DEATH_DURATION = 1.1;
 const ARTILLERY_DEPLOY_TIME = 1.45; // Seconds to unpack & aim cannon after moving!
 const ARTILLERY_MIN_RANGE = 115; // Minimum firing range: artillery cannot attack close-range enemies!
+const CANNON_RECOIL_TIME = 0.72;
+const MAX_CANNON_EFFECTS = 40;
 const WALL_TARGET_RIGHT = -1; // Enemy / Guest fortress wall at x = ENEMY_GOAL_X
 const WALL_TARGET_LEFT = -2;  // Ally / Host royal castle wall at x = KING_LINE_X
 const SOLO_ALLY_WALL_HP = 120;
 const PVP_WALL_HP = 160;
 const WALL_COLLAPSE_SECONDS = 1.45;
 const getSoloEnemyWallMaxHp = (stageNum: number) => 120 + (stageNum - 1) * 45;
+
+function cannonHitsWall(projectile: Projectile) {
+  return projectile.targetId === WALL_TARGET_LEFT || projectile.targetId === WALL_TARGET_RIGHT;
+}
 
 /**
  * Walkable vertical corridor [minY, maxY] across the horizontal cobblestone causeway:
@@ -194,7 +215,7 @@ interface RoyalArmyBattleProps {
   onStorageError: () => void;
   onComplete: (score: number, mistakes: number) => void;
   onDefeat: (score: number, mistakes: number) => void;
-  onMistake: (msg: string) => void;
+  onMistake: (msg: string, feedback?: 'toast' | 'inline') => void;
 }
 
 const UNIT_CLASSES = Object.keys(CLASS_STATS) as UnitClass[];
@@ -206,8 +227,13 @@ interface RecruitmentSlot {
   nextQuestionAt: number | null;
 }
 
-function freshRecruitment(): RecruitmentSlot[] {
-  return UNIT_CLASSES.map(unitClass => ({ question: createRecruitQuestion(unitClass), generation: 0, nextQuestionAt: null }));
+function freshRecruitment(previous: RecruitmentSlot[] = []): RecruitmentSlot[] {
+  return UNIT_CLASSES.map((unitClass, index) => {
+    const slot = previous[index];
+    if (slot?.nextQuestionAt === null) return { ...slot, question: { ...slot.question } };
+    const generation = slot ? slot.generation + 1 : 0;
+    return { question: createRecruitQuestion(unitClass, generation), generation, nextQuestionAt: null };
+  });
 }
 
 function secondsRemaining(slot: RecruitmentSlot, clock: number) {
@@ -245,6 +271,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const [selectedClass, setSelectedClass] = useState<UnitClass | null>(null);
   const [drawnEdges, setDrawnEdges] = useState<string[]>([]);
   const [quizPicked, setQuizPicked] = useState<string[]>([]);
+  const [activityStatus, setActivityStatus] = useState('');
   const [selectedVertex, setSelectedVertex] = useState<number | null>(null);
   const dragStart = useRef<number | null>(null);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
@@ -274,6 +301,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const matchModeRef = useRef<BattleMatchMode>('lobby');
   const unitsRef = useRef<Soldier[]>([]);
   const projectilesRef = useRef<Projectile[]>([]);
+  const cannonEffectsRef = useRef<CannonEffect[]>([]);
   const guardsRef = useRef(createGuards());
   const sparksRef = useRef<ClashSpark[]>([]);
   const slashesRef = useRef<SlashArc[]>([]);
@@ -322,17 +350,18 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     dragStart.current = null;
     setDrawnEdges([]);
     setQuizPicked([]);
+    setActivityStatus('');
     setSelectedVertex(null);
     setDragPos(null);
   };
 
-  const resetRecruitment = () => {
+  const resetRecruitment = (continueQuestions = false) => {
     recruitClockRef.current = 0;
     setRecruitClock(0);
     setSelectedClass(null);
     clearQuestionInput();
     setShowStats(false);
-    updateRecruitment(freshRecruitment());
+    updateRecruitment(freshRecruitment(continueQuestions ? recruitmentRef.current : []));
   };
 
   useEffect(() => { matchModeRef.current = matchMode; }, [matchMode]);
@@ -527,6 +556,22 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     shakeRef.current = 0.18;
   };
 
+  const queueCannonEffect = (projectile: Projectile, kind: CannonEffect['kind'], age = 0) => {
+    if (age >= (kind === 'shot' ? CANNON_SHOT_DURATION : CANNON_IMPACT_DURATION)) return;
+    const shot = kind === 'shot';
+    const dx = projectile.targetX - projectile.startX;
+    const dy = projectile.targetY - projectile.startY;
+    const effects = cannonEffectsRef.current;
+    if (effects.length >= MAX_CANNON_EFFECTS) effects.shift();
+    effects.push({
+      kind, age, seed: projectile.id, wall: cannonHitsWall(projectile),
+      x: shot ? projectile.startX : projectile.targetX,
+      y: shot ? projectile.startY : projectile.targetY,
+      // The flash follows the painted barrel; the arriving ball follows the arc's tangent.
+      angle: shot ? Math.atan2(-0.18, dx < 0 ? -1 : 1) : Math.atan2(dy + projectile.arcHeight * Math.PI, dx),
+    });
+  };
+
   // Keep the opening skirmish near the camera as the road grows.
   const soloFormation = (): Soldier[] => {
     const troops = SOLO_OPENING.map((type, i) => makeSoldier(
@@ -576,6 +621,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setPushPct(0);
     resetRecruitment();
     projectilesRef.current = [];
+    cannonEffectsRef.current = [];
     guardsRef.current = createGuards();
     sparksRef.current = [];
     slashesRef.current = [];
@@ -615,6 +661,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   };
 
   const applyGuestSnapshot = (snap: BattleNetSnapshot) => {
+    if (snap.seq <= snapSeqRef.current) return;
+    snapSeqRef.current = snap.seq;
     const prevById = new Map(unitsRef.current.map((u) => [u.id, u]));
     unitsRef.current = snap.units.map((nu) => {
       const prev = prevById.get(nu.id);
@@ -650,9 +698,22 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         deathDustSpawned: false,
       };
     });
-    projectilesRef.current = snap.projectiles.map(np => ({
-      ...np, targetId: null, duration: 1, baseDmg: 0, aoeRadius: 0,
-    }));
+    const previousProjectiles = new Map(projectilesRef.current.map(projectile => [projectile.id, projectile]));
+    projectilesRef.current = snap.projectiles.map(np => {
+      const previous = previousProjectiles.get(np.id);
+      previousProjectiles.delete(np.id);
+      const targetId = np.targetId ?? (np.targetX === KING_LINE_X ? WALL_TARGET_LEFT :
+        np.targetX === ENEMY_GOAL_X ? WALL_TARGET_RIGHT : null);
+      const projectile = {
+        ...np, t: np.kind === 'cannonball' ? Math.max(np.t, previous?.t ?? 0) : np.t,
+        targetId, duration: np.duration ?? 1, baseDmg: 0, aoeRadius: 0,
+      };
+      if (projectile.kind === 'cannonball' && !previous) queueCannonEffect(projectile, 'shot', np.t * projectile.duration);
+      return projectile;
+    });
+    for (const projectile of previousProjectiles.values()) {
+      if (projectile.kind === 'cannonball') queueCannonEffect(projectile, 'impact');
+    }
     // Only the host awards combat points. Mirror its result and siege feedback.
     setScore(snap.guestScore);
     if (snap.hostWallHp < allyWallHpRef.current) leftWallFlashRef.current = 0.24;
@@ -888,6 +949,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     const dpr = 1; // Keep the battlefield texture below 4096 pixels.
     const webgl = new WebGLStagePresenter(canvas, FIELD_W, FIELD_H, 'battle', dpr);
     const ctx = webgl.drawCtx;
+    const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let reducedMotion = motionPreference?.matches ?? false;
 
     const loadSheets = (action: 'move' | 'combat') => {
       const images = {} as Record<UnitClass, HTMLImageElement>;
@@ -917,6 +980,32 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     let dustTick = 0;
     let uiTick = 0;
     let snapTick = 0;
+    let visualTime = 0;
+
+    const launchProjectile = (unit: Soldier, targetX: number, targetY: number, targetId: number, distance: number) => {
+      const isCannon = unit.unitClass === 'artillery';
+      const facing = Math.abs(unit.aimX) > 0.25 ? Math.sign(unit.aimX) : unit.team === 'ally' ? 1 : -1;
+      const projectile: Projectile = {
+        id: ++projUid,
+        team: unit.team,
+        kind: isCannon ? 'cannonball' : 'arrow',
+        sourceClass: unit.unitClass,
+        // The braced cannon sprite places the barrel opening at this offset.
+        startX: unit.x + (isCannon ? facing * 27 : unit.aimX * 16),
+        startY: unit.y + (isCannon ? 2 : -10),
+        targetX, targetY, targetId, t: 0,
+        duration: isCannon ? Math.max(0.45, distance / 270) : Math.max(0.26, distance / 390),
+        arcHeight: isCannon ? 68 : unit.unitClass === 'longbow' ? 58 : 34,
+        baseDmg: CLASS_STATS[unit.unitClass].baseDmg,
+        aoeRadius: isCannon ? 70 : 0,
+      };
+      projectilesRef.current.push(projectile);
+      if (isCannon) {
+        queueCannonEffect(projectile, 'shot');
+        spawnDust(projectile.startX, projectile.startY, 5, 'rgba(158, 145, 125, 0.24)');
+        spawnSparks(projectile.startX, projectile.startY, '#df9b62', 7);
+      }
+    };
 
     const applyWallDamage = (
       attackerClass: UnitClass,
@@ -1039,6 +1128,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       let frameIdx = 0;
       const drawSize = st.drawSize;
       const isCavalry = s.unitClass === 'cavalry';
+      const isCannon = s.unitClass === 'artillery';
       const spriteSize = isCavalry ? 84 : drawSize;
       // The mounted sheets share a hoof line at y=248 within each 256px frame.
       const spriteTop = -drawSize / 2 - 4 - (spriteSize - drawSize) * (248 / 256);
@@ -1091,13 +1181,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           const p = 1 - Math.max(0, Math.min(1, s.strikeTimer / dur));
           frameIdx = p < 0.68 ? 2 : 3;
           const surge = Math.sin(p * Math.PI);
-          if (s.unitClass === 'artillery') {
-            lungeX = -s.aimX * 9 * surge;
-            lungeY = -s.aimY * 9 * surge;
-          } else if (isBow(s.unitClass)) {
+          if (isBow(s.unitClass)) {
             lungeX = -s.aimX * 3 * (1 - p);
             lungeY = -s.aimY * 3 * (1 - p);
-          } else {
+          } else if (!isCannon) {
             const reach = s.unitClass === 'cavalry' ? 14 : 10;
             lungeX = s.aimX * reach * surge;
             lungeY = s.aimY * reach * surge;
@@ -1130,6 +1217,18 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       } else {
         frameIdx = 0;
         bobY = Math.sin(now * 0.004 + s.stridePhase) * 0.6;
+      }
+
+      if (isCannon && !s.dying && s.recoilTimer > 0) {
+        const age = CANNON_RECOIL_TIME - s.recoilTimer;
+        const kick = age < 0.065 ? age / 0.065 : Math.max(0, 1 - (age - 0.065) / 0.5) ** 2;
+        // Keep the baked flash/smoke poses brief while the world-space smoke continues to drift.
+        frameIdx = !reducedMotion && age < 0.05 ? 2 : age < 0.24 ? 3 : 0;
+        lungeX -= faceSign * kick * (reducedMotion ? 3 : 9);
+        if (!reducedMotion) {
+          bobY -= kick * 1.8;
+          rotRad = -faceSign * kick * 0.045;
+        }
       }
 
       ctx.save();
@@ -1244,14 +1343,20 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       const timeScale = !isPvpHost && !isPvpGuest && drawingRef.current ? difficulty.drawingSpeed : 1;
       const dt = rawDt * timeScale;
       const dt60 = rawDt * 60;
-      const viewportH = scrollWrapRef.current?.clientHeight ?? FIELD_H;
+      visualTime += rawDt;
+      reducedMotion = motionPreference?.matches ?? false;
+      const viewport = scrollWrapRef.current;
+      const viewportH = viewport?.clientHeight ?? FIELD_H;
       const crop = Math.max(0, (FIELD_H - viewportH) / 2);
+      const viewportLeft = viewport?.scrollLeft ?? 0;
+      const viewportRight = viewportLeft + (viewport?.clientWidth ?? FIELD_W);
+      const inView = (x: number, margin: number) => x >= viewportLeft - margin && x <= viewportRight + margin;
 
       if (fieldWrapRef.current) {
         if (shakeRef.current > 0) {
           shakeRef.current = Math.max(0, shakeRef.current - rawDt * 1.6);
           const mag = shakeRef.current * shakeRef.current * 7;
-          fieldWrapRef.current.style.transform = `translate(${(Math.sin(now * 0.06) * mag).toFixed(1)}px, ${(Math.cos(now * 0.07) * mag).toFixed(1)}px)`;
+          fieldWrapRef.current.style.transform = reducedMotion ? '' : `translate(${(Math.sin(now * 0.06) * mag).toFixed(1)}px, ${(Math.cos(now * 0.07) * mag).toFixed(1)}px)`;
         } else {
           fieldWrapRef.current.style.transform = '';
         }
@@ -1262,10 +1367,16 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
       if (isPvpGuest) {
         if (wallCollapseRef.current) wallCollapseRef.current.timer += rawDt;
+        for (const projectile of projectilesRef.current) {
+          if (projectile.kind === 'cannonball' && projectile.t < 0.995) {
+            projectile.t = Math.min(0.995, projectile.t + rawDt / projectile.duration);
+          }
+        }
         // Guest smoothly extrapolates unit positions between 20Hz Host snapshots
         for (const u of unitsRef.current) {
           if (u.displayHp > u.hp) u.displayHp = Math.max(u.hp, u.displayHp - rawDt * 3.8);
           if (u.hitFlash > 0) u.hitFlash = Math.max(0, u.hitFlash - rawDt);
+          if (u.recoilTimer > 0) u.recoilTimer = Math.max(0, u.recoilTimer - rawDt);
           if (!u.dying && !u.inCombat && u.deployTimer <= 0) {
             u.x += u.vx * rawDt * 0.55;
             u.y += u.vy * rawDt * 0.55;
@@ -1365,31 +1476,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               u.aimY = 0;
               u.inCombat = true;
               u.strikeTimer = u.unitClass === 'artillery' ? 0.36 : 0.28;
-              if (u.unitClass === 'artillery') u.recoilTimer = 0.72;
+              if (u.unitClass === 'artillery') u.recoilTimer = CANNON_RECOIL_TIME;
 
               if (isBow(u.unitClass) || u.unitClass === 'artillery') {
-                const isCannon = u.unitClass === 'artillery';
                 const dist = Math.max(40, Math.abs(wallX - u.x));
-                projectilesRef.current.push({
-                  id: ++projUid,
-                  team: u.team,
-                  kind: isCannon ? 'cannonball' : 'arrow',
-                  sourceClass: u.unitClass,
-                  startX: u.x + u.aimX * 16,
-                  startY: u.y - 10,
-                  targetX: wallX,
-                  targetY: u.y,
-                  targetId: wallTargetId,
-                  t: 0,
-                  duration: isCannon ? Math.max(0.45, dist / 270) : Math.max(0.26, dist / 390),
-                  arcHeight: isCannon ? 68 : u.unitClass === 'longbow' ? 58 : 34,
-                  baseDmg: st.baseDmg,
-                  aoeRadius: isCannon ? 70 : 0,
-                });
-                if (isCannon) {
-                  spawnDust(u.x + u.aimX * 18, u.y - 10, 5, 'rgba(241, 245, 249, 0.75)');
-                  spawnSparks(u.x + u.aimX * 18, u.y - 10, '#fde047', 7);
-                }
+                launchProjectile(u, wallX, u.y, wallTargetId, dist);
               } else {
                 const mx = (u.x + wallX) * 0.5;
                 slashesRef.current.push({
@@ -1435,33 +1526,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             u.aimY = (target.y - u.y) / tDist;
             u.inCombat = true;
             u.strikeTimer = u.unitClass === 'artillery' ? 0.36 : 0.28;
-            if (u.unitClass === 'artillery') {
-              u.recoilTimer = 0.72;
-            }
+            if (u.unitClass === 'artillery') u.recoilTimer = CANNON_RECOIL_TIME;
 
             if (isBow(u.unitClass) || u.unitClass === 'artillery') {
-              const isCannon = u.unitClass === 'artillery';
               const dist = Math.hypot(target.x - u.x, target.y - u.y);
-              projectilesRef.current.push({
-                id: ++projUid,
-                team: u.team,
-                kind: isCannon ? 'cannonball' : 'arrow',
-                sourceClass: u.unitClass,
-                startX: u.x + u.aimX * 16,
-                startY: u.y - 10,
-                targetX: target.x,
-                targetY: target.y,
-                targetId: target.id,
-                t: 0,
-                duration: isCannon ? Math.max(0.45, dist / 270) : Math.max(0.26, dist / 390),
-                arcHeight: isCannon ? 68 : u.unitClass === 'longbow' ? 58 : 34,
-                baseDmg: st.baseDmg,
-                aoeRadius: isCannon ? 70 : 0,
-              });
-              if (isCannon) {
-                spawnDust(u.x + u.aimX * 18, u.y - 10, 5, 'rgba(241, 245, 249, 0.75)');
-                spawnSparks(u.x + u.aimX * 18, u.y - 10, '#fde047', 7);
-              }
+              launchProjectile(u, target.x, target.y, target.id, dist);
             } else {
               const mx = (u.x + target.x) * 0.5;
               const my = (u.y + target.y) * 0.5;
@@ -1683,6 +1752,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       for (const pr of projectilesRef.current) {
         pr.t += dt / pr.duration;
         if (pr.t >= 1) {
+          if (pr.kind === 'cannonball') queueCannonEffect(pr, 'impact');
           if (pr.targetId === WALL_TARGET_RIGHT || pr.targetId === WALL_TARGET_LEFT) {
             applyWallDamage(pr.sourceClass, pr.team, pr.targetY, pr.baseDmg);
             if (pr.kind === 'cannonball') {
@@ -1694,7 +1764,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               }
             }
           } else if (pr.kind === 'cannonball') {
-            ringsRef.current.push({ x: pr.targetX, y: pr.targetY, life: 0, maxLife: 0.38, maxR: pr.aoeRadius, color: '#fb923c' });
+            ringsRef.current.push({ x: pr.targetX, y: pr.targetY, life: 0, maxLife: 0.38, maxR: pr.aoeRadius, color: 'rgba(207, 171, 127, 0.27)' });
             spawnSparks(pr.targetX, pr.targetY, '#fb923c', 18);
             spawnDust(pr.targetX, pr.targetY, 6, 'rgba(71, 85, 105, 0.65)');
             shakeRef.current = Math.max(shakeRef.current, 0.22);
@@ -1824,6 +1894,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
               unitsRef.current = soloFormation();
               projectilesRef.current = [];
+              cannonEffectsRef.current = [];
               guardsRef.current = createGuards();
               wallDebrisRef.current = [];
               enemySpawnTick = 0;
@@ -1831,7 +1902,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               setAllyCount(4);
               setEnemyCount(SOLO_OPENING.length + enemiesRemainingToSpawnRef.current);
               setPushPct(0);
-              resetRecruitment();
+              resetRecruitment(true);
               if (scrollWrapRef.current) {
                 const el = scrollWrapRef.current;
                 el.scrollLeft = Math.max(0, FIELD_CENTER - el.clientWidth * 0.5);
@@ -1898,6 +1969,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 targetY: Math.round(p.targetY),
                 t: Math.round(p.t * 100) / 100,
                 arcHeight: p.arcHeight,
+                ...(p.kind === 'cannonball' ? { targetId: p.targetId, duration: Math.round(p.duration * 1000) / 1000 } : {}),
               })),
               hostBreak: 0,
               guestBreak: 0,
@@ -1983,8 +2055,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               -drawH * 0.48,
               drawW * 0.56
             );
-            flashGrad.addColorStop(0, `rgba(254, 240, 138, ${impact * 0.62})`);
-            flashGrad.addColorStop(0.5, `rgba(251, 146, 60, ${impact * 0.32})`);
+            const flashStrength = impact * (reducedMotion ? 0.28 : 0.75);
+            flashGrad.addColorStop(0, `rgba(254, 240, 138, ${flashStrength * 0.62})`);
+            flashGrad.addColorStop(0.5, `rgba(251, 146, 60, ${flashStrength * 0.32})`);
             flashGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
             ctx.fillStyle = flashGrad;
             ctx.beginPath();
@@ -1994,29 +2067,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           }
         }
 
-        ctx.translate(isDark ? 13 : 9, -29);
-        // Flickering fire & glowing embers inside breached gatehouse (< 45% HP or collapsing)
-        if (dmg > 0.55 || collapseT > 0) {
-          const flick = Math.sin(now * 0.024 + wx) * 5;
-          const fireAlpha = collapseT > 0 ? Math.max(0.25, 1 - collapseT * 0.55) : Math.min(1, (dmg - 0.52) * 2.2);
-          const flames = [
-            { fx: -14, fy: -62, r: 16 + dmg * 10 },
-            { fx: 12, fy: -50, r: 14 + dmg * 9 },
-            { fx: 0, fy: collapseT > 0.35 ? -44 : -108, r: 13 + dmg * 8 },
-          ];
-          ctx.save();
-          ctx.globalAlpha = fireAlpha;
-          for (const fl of flames) {
-            const fg = ctx.createRadialGradient(fl.fx, fl.fy, 2, fl.fx, fl.fy - 8 + flick * 0.4, fl.r + 8);
-            fg.addColorStop(0, 'rgba(254, 249, 195, 0.92)');
-            fg.addColorStop(0.45, 'rgba(249, 115, 22, 0.72)');
-            fg.addColorStop(1, 'rgba(220, 38, 38, 0)');
-            ctx.fillStyle = fg;
-            ctx.beginPath();
-            ctx.arc(fl.fx, fl.fy - 6 + flick * 0.3, fl.r + 7, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.restore();
+        if (inView(wx, 180)) {
+          drawSiegeWallFire(ctx, { time: visualTime, damage: dmg, collapse: collapseT, dark: isDark, reducedMotion });
         }
         ctx.restore();
       };
@@ -2050,40 +2102,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         shakeRef.current = Math.max(shakeRef.current, 0.42);
       }
       prevRightWallTier = curRightTier;
-
-      // Continuous rising smoke plumes & glowing embers scaling with wall destruction!
-      const allyDmg = 1 - allyWallHpRef.current / Math.max(1, allyWallMaxHpRef.current);
-      if (allyDmg > 0.28 && Math.random() < 0.14 + allyDmg * 0.28) {
-        dustRef.current.push({
-          x: KING_LINE_X + (Math.random() - 0.5) * 68,
-          y: 195 + Math.random() * 88,
-          vx: (Math.random() - 0.5) * 18,
-          vy: -26 - Math.random() * 28,
-          life: 0,
-          maxLife: 0.95 + Math.random() * 0.65,
-          r: 8 + allyDmg * 10 + Math.random() * 6,
-          tint: allyDmg > 0.6 ? 'rgba(30, 41, 59, 0.68)' : 'rgba(100, 116, 139, 0.52)',
-        });
-        if (allyDmg > 0.55 && Math.random() < 0.45) {
-          spawnSparks(KING_LINE_X + (Math.random() - 0.5) * 52, 230 + Math.random() * 55, '#fb923c', 2);
-        }
-      }
-      const enemyDmg = 1 - enemyWallHpRef.current / Math.max(1, enemyWallMaxHpRef.current);
-      if (enemyDmg > 0.28 && Math.random() < 0.14 + enemyDmg * 0.28) {
-        dustRef.current.push({
-          x: ENEMY_GOAL_X + (Math.random() - 0.5) * 68,
-          y: 195 + Math.random() * 88,
-          vx: (Math.random() - 0.5) * 18,
-          vy: -26 - Math.random() * 28,
-          life: 0,
-          maxLife: 0.95 + Math.random() * 0.65,
-          r: 8 + enemyDmg * 10 + Math.random() * 6,
-          tint: enemyDmg > 0.6 ? 'rgba(15, 23, 42, 0.74)' : 'rgba(71, 85, 105, 0.56)',
-        });
-        if (enemyDmg > 0.55 && Math.random() < 0.45) {
-          spawnSparks(ENEMY_GOAL_X + (Math.random() - 0.5) * 52, 230 + Math.random() * 55, '#fde047', 2);
-        }
-      }
 
       drawCastleWallStructure(
         KING_LINE_X,
@@ -2152,9 +2170,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         ctx.restore();
       };
 
-      drawWallHpBar(KING_LINE_X, allyWallHpRef.current, allyWallMaxHpRef.current, isPvpHost || isPvpGuest ? '호스트 성벽' : '왕의 성벽', '#38bdf8', leftWallFlashRef.current);
-      drawWallHpBar(ENEMY_GOAL_X, enemyWallHpRef.current, enemyWallMaxHpRef.current, isPvpHost || isPvpGuest ? '게스트 성벽' : '적군 성벽', '#ef4444', rightWallFlashRef.current);
-
       // Dust puffs
       const nextDust: DustPuff[] = [];
       for (const dp of dustRef.current) {
@@ -2200,6 +2215,11 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
 
       // Projectiles (Arcing Arrows & Explosive Cannonballs)
       for (const pr of projectilesRef.current) {
+        if (pr.kind === 'cannonball') {
+          const x = pr.startX + (pr.targetX - pr.startX) * pr.t;
+          if (inView(x, 55)) drawCannonProjectile(ctx, { ...pr, progress: pr.t }, reducedMotion);
+          continue;
+        }
         // Each player can see a different crop of the same parapet.
         let { startX, startY } = pr;
         if (pr.guardSlot !== undefined) {
@@ -2215,41 +2235,39 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         const py = groundY - arc;
 
         ctx.save();
-        if (pr.kind === 'cannonball') {
-          ctx.fillStyle = 'rgba(0,0,0,0.28)';
-          ctx.beginPath();
-          ctx.ellipse(px, groundY + 12, 7, 3.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#1e293b';
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(px, py, 7.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          const prevT = Math.max(0, t - 0.08);
-          const prevX = startX + (pr.targetX - startX) * prevT;
-          const prevY = startY + (pr.targetY - startY) * prevT - Math.sin(prevT * Math.PI) * pr.arcHeight;
-          const ang = Math.atan2(py - prevY, px - prevX);
-          ctx.translate(px, py);
-          ctx.rotate(ang);
-          ctx.strokeStyle = pr.team === 'ally' ? '#fef08a' : '#fda4af';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.moveTo(pr.sourceClass === 'longbow' ? -19 : -11, 0);
-          ctx.lineTo(7, 0);
-          ctx.stroke();
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.moveTo(10, 0);
-          ctx.lineTo(4, -3);
-          ctx.lineTo(4, 3);
-          ctx.closePath();
-          ctx.fill();
-        }
+        const prevT = Math.max(0, t - 0.08);
+        const prevX = startX + (pr.targetX - startX) * prevT;
+        const prevY = startY + (pr.targetY - startY) * prevT - Math.sin(prevT * Math.PI) * pr.arcHeight;
+        const ang = Math.atan2(py - prevY, px - prevX);
+        ctx.translate(px, py);
+        ctx.rotate(ang);
+        ctx.strokeStyle = pr.team === 'ally' ? '#fef08a' : '#fda4af';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(pr.sourceClass === 'longbow' ? -19 : -11, 0);
+        ctx.lineTo(7, 0);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(4, -3);
+        ctx.lineTo(4, 3);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
+
+      const activeCannonEffects: CannonEffect[] = [];
+      for (const effect of cannonEffectsRef.current) {
+        const shot = effect.kind === 'shot';
+        if (inView(effect.x, shot ? 110 : 135)) {
+          if (shot) drawCannonShot(ctx, { ...effect, reducedMotion });
+          else drawCannonImpact(ctx, { ...effect, reducedMotion });
+        }
+        effect.age += rawDt;
+        if (effect.age < (shot ? CANNON_SHOT_DURATION : CANNON_IMPACT_DURATION)) activeCannonEffects.push(effect);
+      }
+      cannonEffectsRef.current = activeCannonEffects;
 
       // Slash arcs
       const nextSlashes: SlashArc[] = [];
@@ -2361,6 +2379,9 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       }
       dmgTextsRef.current = nextDmgs;
 
+      drawWallHpBar(KING_LINE_X, allyWallHpRef.current, allyWallMaxHpRef.current, isPvpHost || isPvpGuest ? '호스트 성벽' : '왕의 성벽', '#38bdf8', leftWallFlashRef.current);
+      drawWallHpBar(ENEMY_GOAL_X, enemyWallHpRef.current, enemyWallMaxHpRef.current, isPvpHost || isPvpGuest ? '게스트 성벽' : '적군 성벽', '#ef4444', rightWallFlashRef.current);
+
       webgl.present(now * 0.001);
       rafId = requestAnimationFrame(frame);
     };
@@ -2448,7 +2469,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     sound.playError();
     setMistakes((m) => m + 1);
     setQuizPicked([]);
-    onMistake(`다시 풀어 보세요. ${hint}`);
+    const message = `다시 풀어 보세요. ${hint}`;
+    if (tile.activity) setActivityStatus(message);
+    onMistake(message, tile.activity ? 'inline' : 'toast');
+  };
+
+  const submitRecruitActivity = (tile: BattlePolygonTile, answer: number[]) => {
+    const activity = tile.activity;
+    if (activity) gradeChoice(tile, gradeRecruitActivity(activity, answer), activity.hint);
   };
 
   const handleQuizChipClick = (chip: string) => {
@@ -2830,6 +2858,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             <strong>{CLASS_STATS[selectedSlot.question.unitClass].label} 다음 문제까지 {secondsRemaining(selectedSlot, recruitClock)}초</strong>
             <span>기다리는 동안 다른 병종을 출병시킬 수 있어요.</span>
           </div>
+        ) : activeTile.activity ? (
+          <BattleRecruitActivity key={activeTile.id} activity={activeTile.activity} unitClass={activeTile.unitClass}
+            summonCount={activeTile.summonCount} status={activityStatus}
+            onSubmit={answer => submitRecruitActivity(activeTile, answer)} />
         ) : activeTile.kind === 'shape' ? (
           <div className="battle-quiz-pad battle-shape-pad">
             <div className="battle-quiz-qcol">

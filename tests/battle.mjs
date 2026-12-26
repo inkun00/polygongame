@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { CLASS_STATS, formationCoverMultiplier, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget, GUARD_DAMAGE } from '../src/game/battleRules.ts';
-import { createRecruitQuestion, diagonalError, edgeKey } from '../src/game/battleCards.ts';
+import { createRecruitQuestion, diagonalError, edgeKey, gradeRecruitActivity } from '../src/game/battleCards.ts';
 import { guardPost } from '../src/game/castleGate.ts';
 import { SOLO_OPENING, soloDifficulty, soloReinforcements, soloMarchSpeed } from '../src/game/soloBattle.ts';
+import { validLoop } from '../src/charge/geometry.ts';
 
 const units = Object.keys(CLASS_STATS);
 assert.equal(units.length, 6);
@@ -106,14 +107,88 @@ for (let i = 0; i < 30; i++) {
 }
 console.log('PASS 병종별 출병 대기시간, 같은 수의 단일·혼합 편성 피해량, 혼합 증원');
 
+const witnesses = new Map();
+function outlineWitness(activity) {
+  const key = `${activity.sides}/${activity.anchors.join(',')}`;
+  if (witnesses.has(key)) return witnesses.get(key);
+  const path = [activity.anchors[0]];
+  function extend() {
+    if (path.length === activity.sides) {
+      return activity.anchors.every(anchor => path.includes(anchor)) && validLoop(path.map(index => activity.points[index]))
+        ? [...path, path[0]] : null;
+    }
+    const missing = activity.anchors.filter(anchor => !path.includes(anchor));
+    const possible = missing.length === activity.sides - path.length ? missing : [...activity.points.keys()];
+    for (const index of possible) {
+      if (path.includes(index)) continue;
+      path.push(index);
+      const found = extend();
+      path.pop();
+      if (found) return found;
+    }
+    return null;
+  }
+  const found = extend();
+  witnesses.set(key, found);
+  return found;
+}
+
+function checkFigures(figures) {
+  assert.equal(new Set(figures.map(figure => figure.label)).size, figures.length);
+  for (const { points, path } of figures) {
+    if (path) assert.match(path, /^M/);
+    else {
+      assert.ok(validLoop(points));
+      assert.ok(points.flat().every(value => value >= 0 && value <= 80));
+    }
+  }
+}
+
 for (const unit of units) {
-  const questions = Array.from({ length: 36 }, (_, generation) => createRecruitQuestion(unit, generation));
+  const questions = Array.from({ length: 86 }, (_, generation) => createRecruitQuestion(unit, generation));
+  const firstKind = unit === 'swordsman' ? 'shape' : unit === 'longbow' ? 'fan' : 'diagonal';
+  assert.deepEqual(questions.slice(0, 5).map(question => question.kind), [firstKind, 'quiz', 'sort', 'outline', 'match']);
+  assert.deepEqual(new Set(questions.map(question => question.kind)), new Set(['diagonal', 'quiz', 'fan', 'shape', 'sort', 'outline', 'match']));
   assert.equal(new Set(questions.map(question => question.id)).size, questions.length);
   assert.equal(new Set(questions.map(question => question.summonCount)).size, 1);
   assert.equal(new Set(questions.filter(question => question.quiz).map(question => question.quiz.prompt)).size, 12);
+  for (const [kind, distinctCount] of [['sort', 10], ['match', 8]]) {
+    const activities = questions.filter(question => question.kind === kind).map(question => question.activity);
+    const geometry = activity => activity.figures.map(({ points, path }) => JSON.stringify([points, path])).sort().join('/');
+    assert.equal(new Set(activities.slice(0, distinctCount).map(geometry)).size, distinctCount);
+    assert.equal(new Set(activities.slice(0, distinctCount).map(activity => activity.prompt)).size, distinctCount);
+  }
+  const outlines = questions.filter(question => question.kind === 'outline').slice(0, 12);
+  assert.equal(new Set(outlines.map(({ activity }) => `${activity.sides}/${activity.anchors.join(',')}`)).size, 12);
 
   for (const question of questions) {
     assert.equal(question.unitClass, unit);
+    if (question.activity) {
+      const activity = question.activity;
+      assert.equal(question.kind, activity.kind);
+      if (activity.kind === 'outline') {
+        assert.equal(activity.points.length, 16);
+        assert.ok(activity.points.flat().every(value => Number.isInteger(value) && value >= 0 && value <= 3));
+        assert.ok(activity.anchors.length === 1 || activity.anchors.length === 2);
+        const loop = outlineWitness(activity);
+        assert.ok(loop, `No valid loop for ${activity.sides} sides and anchors ${activity.anchors}`);
+        assert.ok(gradeRecruitActivity(activity, loop));
+        assert.ok(gradeRecruitActivity(activity, [...loop].reverse()));
+        assert.ok(!gradeRecruitActivity(activity, loop.slice(0, -1)));
+        assert.ok(!gradeRecruitActivity(activity, loop.map((point, i) => i === 1 ? 16 : point)));
+      } else {
+        checkFigures(activity.figures);
+        assert.ok(gradeRecruitActivity(activity, activity.answer));
+        assert.ok(!gradeRecruitActivity(activity, activity.answer.slice(1)));
+        assert.ok(!gradeRecruitActivity(activity, activity.answer.map(() => activity.answer[0])));
+        assert.equal(gradeRecruitActivity(activity, [...activity.answer].reverse()), activity.kind === 'sort');
+        if (activity.kind === 'match') {
+          assert.equal(new Set(activity.choices).size, activity.figures.length);
+          assert.deepEqual([...activity.answer].sort(), [...activity.choices.keys()]);
+        }
+      }
+      continue;
+    }
     if (question.kind === 'quiz') {
       assert.ok(question.quiz.answer.every(token => question.quiz.choices.includes(token)));
       continue;
@@ -139,4 +214,19 @@ for (const unit of units) {
     assert.equal(edges.length, question.diagonalsTotal);
   }
 }
-console.log('PASS 여섯 병종별 36개 연속 문제, 단답 보기와 대각선 판정');
+
+const firstSort = createRecruitQuestion('spearman', 2).activity;
+assert.deepEqual(firstSort.answer, firstSort.figures.flatMap(({ path }, index) => path ? [] : [index]));
+const firstMatch = createRecruitQuestion('spearman', 4).activity;
+assert.ok(gradeRecruitActivity(firstMatch, firstMatch.figures.map(({ points }) => firstMatch.choices.indexOf(`변이 ${points.length}개`))));
+const firstOutline = createRecruitQuestion('spearman', 3).activity;
+assert.ok(gradeRecruitActivity(firstOutline, [0, 3, 12, 0]));
+assert.ok(gradeRecruitActivity(firstOutline, [1, 4, 0, 1]));
+assert.ok(!gradeRecruitActivity(firstOutline, [0, 1, 2, 0]));
+assert.ok(!gradeRecruitActivity(firstOutline, [0, 3, 15, 12, 0]));
+const twoAnchors = createRecruitQuestion('spearman', 10).activity;
+assert.ok(gradeRecruitActivity(twoAnchors, [0, 3, 15, 12, 0]));
+assert.ok(!gradeRecruitActivity(twoAnchors, [0, 2, 10, 8, 0]));
+assert.ok(!gradeRecruitActivity(twoAnchors, [0, 15, 3, 12, 0]));
+assert.ok(!gradeRecruitActivity(twoAnchors, [0, 3, 3, 12, 0]));
+console.log('PASS 여섯 병종별 86개 연속 문제, 분류·외곽선·특징 연결의 다양성과 판정');
