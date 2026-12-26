@@ -20,7 +20,6 @@ export interface BattlePolygonTile {
   diagonalsTotal: number;
   summonCount: number;
   theme: 'blue' | 'green' | 'purple' | 'gold' | 'steel' | 'forest';
-  cleared: boolean;
   quiz?: ShortQuizSpec;
 }
 
@@ -34,7 +33,7 @@ const POLY_SPECS: Array<{
 }> = [
   { sides: 4, unitClass: 'spearman', name: '사각형', diagonalsTotal: 2, summonCount: 4, theme: 'blue' },
   { sides: 5, unitClass: 'archer', name: '오각형', diagonalsTotal: 5, summonCount: 5, theme: 'green' },
-  { sides: 6, unitClass: 'cavalry', name: '육각형', diagonalsTotal: 9, summonCount: 6, theme: 'purple' },
+  { sides: 6, unitClass: 'cavalry', name: '육각형', diagonalsTotal: 9, summonCount: 4, theme: 'purple' },
   { sides: 4, unitClass: 'artillery', name: '정사각형 포대', diagonalsTotal: 2, summonCount: 4, theme: 'gold' },
   { sides: 5, unitClass: 'swordsman', name: '도형 찾기', diagonalsTotal: 0, summonCount: 3, theme: 'steel' },
   { sides: 6, unitClass: 'longbow', name: '한 점에서', diagonalsTotal: 3, summonCount: 3, theme: 'forest' },
@@ -150,34 +149,40 @@ function shuffle<T>(source: T[]) {
   return items;
 }
 
-export function createBattleTiles(batch = 0): BattlePolygonTile[] {
-  const items = POLY_SPECS.map((spec): BattlePolygonTile => {
-    const base = { ...spec, id: spec.unitClass, cleared: false };
-    if (spec.unitClass === 'longbow') {
-      const sides = 5 + Math.floor(Math.random() * 3);
-      return { ...base, kind: 'fan', sides, anchor: Math.floor(Math.random() * sides), diagonalsTotal: sides - 3 };
-    }
-    if (spec.unitClass === 'swordsman') {
-      const options = shuffle([3, 4, 5, 6, 7, 8]).slice(0, 4);
-      const sides = options[Math.floor(Math.random() * options.length)];
-      const prompt = shuffle([
-        `변이 ${sides}개인 도형을 찾으세요.`,
-        `꼭짓점이 ${sides}개인 도형을 찾으세요.`,
-        `한 꼭짓점에서 대각선을 ${sides - 3}개 그을 수 있는 도형은?`,
-        `한 변이 2cm일 때 둘레가 ${sides * 2}cm인 정다각형은?`,
-      ])[0];
-      return { ...base, kind: 'shape', sides, options, prompt };
-    }
-    return { ...base, kind: 'diagonal' };
-  });
+export function createRecruitQuestion(unitClass: UnitClass, generation = 0): BattlePolygonTile {
+  const classIndex = POLY_SPECS.findIndex(spec => spec.unitClass === unitClass);
+  const base = { ...POLY_SPECS[classIndex], id: `${unitClass}-${generation}` };
+  const variant = generation % 3;
+  const cycle = Math.floor(generation / 3);
 
-  // The same two bonus classes are available to both players each round.
-  shuffle(SHORT_QUIZ_BANK).slice(0, 2).forEach((q, i) => {
-    const spec = POLY_SPECS[(batch * 2 + i) % POLY_SPECS.length];
-    items.push({
-      ...spec, id: 'quiz-' + i, kind: 'quiz', name: '단답 퀴즈', cleared: false,
-      quiz: { ...q, choices: shuffle(q.choices) },
-    });
-  });
-  return shuffle(items);
+  if (variant === 1) {
+    // Cover the whole existing short-answer bank in each class without repeating the previous question.
+    const quiz = SHORT_QUIZ_BANK[(classIndex * 2 + cycle) % SHORT_QUIZ_BANK.length];
+    return { ...base, kind: 'quiz', name: '단답 퀴즈', quiz: { ...quiz, choices: shuffle(quiz.choices) } };
+  }
+
+  if (unitClass === 'swordsman') {
+    const options = shuffle([3, 4, 5, 6, 7, 8]).slice(0, 4);
+    const sides = options[Math.floor(Math.random() * options.length)];
+    const prompts = [
+      `변이 ${sides}개인 도형을 찾으세요.`,
+      `꼭짓점이 ${sides}개인 도형을 찾으세요.`,
+      `한 꼭짓점에서 대각선을 ${sides - 3}개 그을 수 있는 도형은?`,
+      `한 변이 2cm일 때 둘레가 ${sides * 2}cm인 정다각형은?`,
+    ];
+    return { ...base, kind: 'shape', sides, options, prompt: prompts[(cycle * 2 + Number(variant === 2)) % prompts.length] };
+  }
+
+  if (unitClass === 'longbow' && variant === 0) {
+    const sides = 5 + cycle % 3;
+    return { ...base, kind: 'fan', sides, anchor: Math.floor(Math.random() * sides), diagonalsTotal: sides - 3 };
+  }
+
+  if (variant === 2 && unitClass !== 'longbow') {
+    const anchor = Math.floor(Math.random() * base.sides);
+    return { ...base, kind: 'fan', anchor, diagonalsTotal: base.sides - 3 };
+  }
+
+  if (unitClass === 'longbow') return { ...base, kind: 'diagonal', name: '오각형', sides: 5, diagonalsTotal: 5 };
+  return { ...base, kind: 'diagonal' };
 }

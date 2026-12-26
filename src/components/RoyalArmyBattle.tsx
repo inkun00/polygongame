@@ -20,9 +20,9 @@ import { KingSprite } from './KingSprite';
 
 import {
   CLASS_STATS, FIELD_W, FIELD_CENTER, KING_LINE_X, ENEMY_GOAL_X, createGuards,
-  GUARD_DAMAGE, guardTarget, getCounterMultiplier, isBow, type UnitClass,
+  GUARD_DAMAGE, guardTarget, getCounterMultiplier, isBow, formationCoverMultiplier, FORMATION_DAMAGE_REDUCTION, type UnitClass,
 } from '../game/battleRules';
-import { createBattleTiles, diagonalError, edgeKey, type BattlePolygonTile } from '../game/battleCards';
+import { createRecruitQuestion, diagonalError, edgeKey, type BattlePolygonTile } from '../game/battleCards';
 import { SOLO_OPENING, soloDifficulty, soloMarchSpeed, soloReinforcements } from '../game/soloBattle';
 
 interface Soldier {
@@ -200,6 +200,20 @@ interface RoyalArmyBattleProps {
 const UNIT_CLASSES = Object.keys(CLASS_STATS) as UnitClass[];
 const PVP_BREAKTHROUGH_GOAL = 5;
 
+interface RecruitmentSlot {
+  question: BattlePolygonTile;
+  generation: number;
+  nextQuestionAt: number | null;
+}
+
+function freshRecruitment(): RecruitmentSlot[] {
+  return UNIT_CLASSES.map(unitClass => ({ question: createRecruitQuestion(unitClass), generation: 0, nextQuestionAt: null }));
+}
+
+function secondsRemaining(slot: RecruitmentSlot, clock: number) {
+  return slot.nextQuestionAt === null ? 0 : Math.max(0, Math.ceil((slot.nextQuestionAt - clock) / 1000));
+}
+
 type BattleMatchMode = 'lobby' | 'solo' | 'pvp_host' | 'pvp_guest';
 
 export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, onDefeat, onMistake, balance, onNeedCoins, onStorageError }) => {
@@ -223,13 +237,14 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const [p2pDetail, setP2pDetail] = useState('');
   const [codeCopied, setCodeCopied] = useState(false);
 
-  const batchRef = useRef(0);
   const [showStats, setShowStats] = useState(false);
-  const [tiles, setTiles] = useState<BattlePolygonTile[]>(() => createBattleTiles());
-  const [activeTileId, setActiveTileId] = useState<string | null>(null);
+  const [recruitment, setRecruitment] = useState(freshRecruitment);
+  const recruitmentRef = useRef(recruitment);
+  const recruitClockRef = useRef(0);
+  const [recruitClock, setRecruitClock] = useState(0);
+  const [selectedClass, setSelectedClass] = useState<UnitClass | null>(null);
   const [drawnEdges, setDrawnEdges] = useState<string[]>([]);
   const [quizPicked, setQuizPicked] = useState<string[]>([]);
-  const [refillSec, setRefillSec] = useState(0);
   const [selectedVertex, setSelectedVertex] = useState<number | null>(null);
   const dragStart = useRef<number | null>(null);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
@@ -251,6 +266,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const [comboPopup, setComboPopup] = useState<ComboPopupState | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const recruitButtonsRef = useRef<HTMLDivElement | null>(null);
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const fieldWrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -294,12 +310,33 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   const cheerTimerRef = useRef<number | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
   const comboTimerRef = useRef<number | null>(null);
-  const refillTimerRef = useRef<number | null>(null);
+  const selectedSlot = recruitment.find(slot => slot.question.unitClass === selectedClass);
+  const activeTile = selectedSlot?.nextQuestionAt === null ? selectedSlot.question : null;
 
-  const activeTile = activeTileId ? tiles.find((t) => t.id === activeTileId && !t.cleared) ?? null : null;
+  const updateRecruitment = (slots: RecruitmentSlot[]) => {
+    recruitmentRef.current = slots;
+    setRecruitment(slots);
+  };
+
+  const clearQuestionInput = () => {
+    dragStart.current = null;
+    setDrawnEdges([]);
+    setQuizPicked([]);
+    setSelectedVertex(null);
+    setDragPos(null);
+  };
+
+  const resetRecruitment = () => {
+    recruitClockRef.current = 0;
+    setRecruitClock(0);
+    setSelectedClass(null);
+    clearQuestionInput();
+    setShowStats(false);
+    updateRecruitment(freshRecruitment());
+  };
 
   useEffect(() => { matchModeRef.current = matchMode; }, [matchMode]);
-  useEffect(() => { drawingRef.current = Boolean(activeTile); }, [activeTile]);
+  useEffect(() => { drawingRef.current = Boolean(activeTile) && !showStats; }, [activeTile, showStats]);
   useEffect(() => { scoreRef.current = score; }, [score]);
   useEffect(() => { mistakesRef.current = mistakes; }, [mistakes]);
 
@@ -312,9 +349,34 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current);
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
       if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
-      if (refillTimerRef.current) window.clearInterval(refillTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (matchMode === 'lobby') return;
+    let lastTick = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const elapsed = now - lastTick;
+      lastTick = now;
+      if (doneRef.current || stagePaused.current || (matchMode === 'solo' && rankingOpen.current)) return;
+
+      const before = recruitClockRef.current;
+      const clock = before + elapsed;
+      recruitClockRef.current = clock;
+      const slots = recruitmentRef.current;
+      if (!slots.some(slot => slot.nextQuestionAt !== null)) return;
+
+      const next = slots.map(slot => {
+        if (slot.nextQuestionAt === null || slot.nextQuestionAt > clock) return slot;
+        const generation = slot.generation + 1;
+        return { question: createRecruitQuestion(slot.question.unitClass, generation), generation, nextQuestionAt: null };
+      });
+      if (next.some((slot, index) => slot !== slots[index])) updateRecruitment(next);
+      if (slots.some(slot => secondsRemaining(slot, before) !== secondsRemaining(slot, clock))) setRecruitClock(clock);
+    }, 125);
+    return () => window.clearInterval(timer);
+  }, [matchMode, rankingOpen]);
 
   const spawnSparks = (x: number, y: number, color: string, count = 10) => {
     for (let i = 0; i < count; i++) {
@@ -512,19 +574,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setEnemyWallHp(initEnemyMax);
     setEnemyWallMaxHp(initEnemyMax);
     setPushPct(0);
-    if (refillTimerRef.current) {
-      window.clearInterval(refillTimerRef.current);
-      refillTimerRef.current = null;
-    }
-    setRefillSec(0);
-    setActiveTileId(null);
-    setDrawnEdges([]);
-    setQuizPicked([]);
-    setSelectedVertex(null);
-    setDragPos(null);
-    batchRef.current = 0;
-    setShowStats(false);
-    setTiles(createBattleTiles());
+    resetRecruitment();
     projectilesRef.current = [];
     guardsRef.current = createGuards();
     sparksRef.current = [];
@@ -735,7 +785,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       matchModeRef.current = 'lobby';
       setLobbyPanel('menu');
       setMatchMode('lobby');
-      if (refillTimerRef.current) window.clearInterval(refillTimerRef.current);
     }
   };
 
@@ -935,7 +984,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       const mult = getCounterMultiplier(attackerClass, target.unitClass);
       const isCounter = mult > 1.01;
       const isCrit = !isCounter && (attackerTeam === 'ally' || matchMode === 'pvp_host') && Math.random() < 0.14;
-      const rawDmg = baseDmg * mult * (isCrit ? 1.5 : 1);
+      const cover = formationCoverMultiplier(target, unitsRef.current);
+      const rawDmg = baseDmg * mult * cover * (isCrit ? 1.5 : 1);
       const dmg = Math.max(1, Math.round(rawDmg * 10) / 10);
 
       target.hp = Math.max(0, target.hp - dmg);
@@ -952,7 +1002,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         x: target.x + (Math.random() - 0.5) * 14,
         y: target.y - 26,
         vy: -32,
-        text: isCounter ? `상성! -${Math.round(dmg)}` : isCrit ? `치명! -${Math.round(dmg)}` : `-${Math.round(dmg)}`,
+        text: `${cover < 1 ? '엄호 ' : ''}${isCounter ? '상성! ' : isCrit ? '치명! ' : ''}-${Math.round(dmg)}`,
         color: isCounter ? '#fde047' : isCrit ? '#fb923c' : attackerTeam === 'ally' ? '#e0f2fe' : '#fecaca',
         crit: isCounter || isCrit,
         life: 0,
@@ -1755,7 +1805,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               // Prepare the next wave, but wait for the player before running it.
               stagePaused.current = true;
               setClearedStage(battleStageRef.current);
-              setActiveTileId(null);
               const nextSt = battleStageRef.current + 1;
               battleStageRef.current = nextSt;
               setBattleStage(nextSt);
@@ -1778,14 +1827,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               setAllyCount(4);
               setEnemyCount(SOLO_OPENING.length + enemiesRemainingToSpawnRef.current);
               setPushPct(0);
-              if (refillTimerRef.current) {
-                window.clearInterval(refillTimerRef.current);
-                refillTimerRef.current = null;
-              }
-              setRefillSec(0);
-              batchRef.current = 0;
-              setShowStats(false);
-              setTiles(createBattleTiles());
+              resetRecruitment();
               if (scrollWrapRef.current) {
                 const el = scrollWrapRef.current;
                 el.scrollLeft = Math.max(0, FIELD_CENTER - el.clientWidth * 0.5);
@@ -2326,45 +2368,33 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     };
   }, [matchMode, onComplete, onDefeat]);
 
-  // Diagonal & Short-Answer Quiz Handlers
-  const openPolygonTile = (tile: BattlePolygonTile) => {
-    if (doneRef.current || tile.cleared) return;
+  const selectRecruitClass = (unitClass: UnitClass) => {
+    if (doneRef.current || stagePaused.current) return;
     if (showGuide) setShowGuide(false);
     sound.playClick();
-    setActiveTileId(tile.id);
-    dragStart.current = null;
-    setDrawnEdges([]);
-    setQuizPicked([]);
-    setSelectedVertex(null);
-    setDragPos(null);
+    setShowStats(false);
+    if (selectedClass === unitClass) return;
+    clearQuestionInput();
+    setSelectedClass(unitClass);
   };
 
-  const consumeTileAndScheduleRefill = (clearedId: string) => {
-    setTiles((prev) => {
-      const updated = prev.map((t) => (t.id === clearedId ? { ...t, cleared: true } : t));
-      if (updated.every((t) => t.cleared) && !refillTimerRef.current) {
-        let left = 5;
-        setRefillSec(left);
-        refillTimerRef.current = window.setInterval(() => {
-          if (rankingOpen.current && matchModeRef.current === 'solo') return;
-          left -= 1;
-          if (left <= 0) {
-            if (refillTimerRef.current) {
-              window.clearInterval(refillTimerRef.current);
-              refillTimerRef.current = null;
-            }
-            setRefillSec(0);
-            setTiles(createBattleTiles(++batchRef.current));
-          } else {
-            setRefillSec(left);
-          }
-        }, 1000);
-      }
-      return updated;
-    });
-  };
+  const canAnswer = (question: BattlePolygonTile) => (
+    matchModeRef.current !== 'lobby' && !doneRef.current && !stagePaused.current &&
+    !(matchModeRef.current === 'solo' && rankingOpen.current) &&
+    recruitmentRef.current.some(slot => slot.question === question && slot.nextQuestionAt === null)
+  );
 
   const completeTileSummon = (tile: BattlePolygonTile) => {
+    if (!canAnswer(tile)) return;
+    const cls = tile.unitClass;
+    const st = CLASS_STATS[cls];
+    const clock = recruitClockRef.current;
+    const nextQuestionAt = clock + st.recruitCooldown * 1000;
+    updateRecruitment(recruitmentRef.current.map(slot => slot.question === tile ? { ...slot, nextQuestionAt } : slot));
+    setRecruitClock(clock);
+    clearQuestionInput();
+    recruitButtonsRef.current?.querySelector<HTMLButtonElement>(`[data-unit="${cls}"]`)?.focus({ preventScroll: true });
+
     streakRef.current += 1;
     const bonus = computeComboBonus(streakRef.current);
     if (streakRef.current >= 2) {
@@ -2376,16 +2406,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       sound.playRescue(3);
     }
     const summoned = tile.summonCount;
-    const cls = tile.unitClass;
-    const st = CLASS_STATS[cls];
-    const clearedId = tile.id;
     const gain = summoned * 35 + bonus;
     if (matchModeRef.current !== 'pvp_guest') setScore((s) => s + gain);
-    setActiveTileId(null);
-    setDrawnEdges([]);
-    setQuizPicked([]);
-    setSelectedVertex(null);
-    setDragPos(null);
     setCheer(true);
     if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current);
     cheerTimerRef.current = window.setTimeout(() => setCheer(false), 750);
@@ -2409,10 +2431,10 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
       );
     }
 
-    consumeTileAndScheduleRefill(clearedId);
   };
 
   const gradeChoice = (tile: BattlePolygonTile, correct: boolean, hint: string) => {
+    if (!canAnswer(tile)) return;
     if (correct) {
       completeTileSummon(tile);
       return;
@@ -2421,10 +2443,8 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
     setComboPopup(null);
     sound.playError();
     setMistakes((m) => m + 1);
-    setActiveTileId(null);
     setQuizPicked([]);
-    onMistake(`오답! 문항이 사라졌습니다. (${hint})`);
-    consumeTileAndScheduleRefill(tile.id);
+    onMistake(`다시 풀어 보세요. ${hint}`);
   };
 
   const handleQuizChipClick = (chip: string) => {
@@ -2440,7 +2460,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
   };
 
   const tryConnectVertex = (fromIdx: number, toIdx: number) => {
-    if (!activeTile || fromIdx === toIdx) return;
+    if (!activeTile || !canAnswer(activeTile) || fromIdx === toIdx) return;
     const error = diagonalError(activeTile, fromIdx, toIdx, drawnEdges);
     if (error) {
       streakRef.current = 0;
@@ -2736,7 +2756,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
         </div>
       </div>
 
-      {/* BOTTOM: Status and summon cards */}
+      {/* Recruitment controls stay visible while a question is open. */}
       <div className="battle-bottom-dock">
         <div className="battle-bottom-status">
           <span className="battle-stat-ally">
@@ -2759,6 +2779,32 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
           </button>
         </div>
 
+        <div className="battle-recruit-grid" ref={recruitButtonsRef} role="group" aria-label="출병 병종">
+          {recruitment.map(slot => {
+            const tile = slot.question;
+            const unitClass = tile.unitClass;
+            const st = CLASS_STATS[unitClass];
+            const cooling = slot.nextQuestionAt !== null;
+            const remaining = secondsRemaining(slot, recruitClock);
+            const selected = selectedClass === unitClass && !showStats;
+            return (
+              <button key={unitClass} type="button" data-unit={unitClass} data-kind={tile.kind}
+                aria-pressed={selected} aria-controls="battle-recruit-question"
+                onClick={() => selectRecruitClass(unitClass)}
+                className={`battle-recruit-btn theme-${tile.theme}${selected ? ' is-selected' : ''}${cooling ? ' is-cooling' : ''}`}>
+                <GameIcon name={unitClass} size={28} />
+                <span className="battle-recruit-meta">
+                  <strong className="battle-recruit-name">{st.label}</strong>
+                  <span className="battle-recruit-role">{st.strongVs.map(type => CLASS_STATS[type].label).join('·')}에 강함</span>
+                </span>
+                <span className="battle-recruit-time">{cooling ? `남은 ${remaining}초` : `기본 ${st.recruitCooldown}초`}</span>
+                {cooling && <span className="battle-recruit-progress" aria-hidden="true" style={{ width: `${100 * remaining / st.recruitCooldown}%` }} />}
+              </button>
+            );
+          })}
+        </div>
+
+        <div id="battle-recruit-question">
         {showStats ? (
           <div className="battle-unit-guide">
             {UNIT_CLASSES.map(type => {
@@ -2767,62 +2813,18 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 <div key={type} className="battle-unit-row">
                   <strong><GameIcon name={type} size={22} />{st.label}</strong>
                   <span>체력 {st.maxHp} · 공격 {st.baseDmg} · 사거리 {st.range}</span>
-                  <span>속도 {st.allySpeed} · 공격 간격 {st.cdAlly}초</span>
+                  <span>속도 {st.allySpeed} · 공격 간격 {st.cdAlly}초 · 출병 대기 {st.recruitCooldown}초</span>
                   <b>강점 {st.strongVs.map(t => CLASS_STATS[t].label).join('·')} ×{st.counterMult}</b>
+                  <span>{st.formationRole}</span>
                 </div>
               );
             })}
-          </div>
-        ) : !activeTile && refillSec > 0 ? (
-          <div className="battle-refill-wait" role="status">
-            <GameIcon name="scroll" size={30} />
-            <div>
-              <strong>모든 소환 문항 소진! 새 문항 보급까지 {refillSec}초...</strong>
-              <div className="battle-refill-track">
-                <div className="battle-refill-fill" style={{ width: `${((5 - refillSec) / 5) * 100}%` }} />
-              </div>
-            </div>
+            <p>창병이나 검병이 가까운 앞줄에 있으면 뒤의 궁병·장궁병·포병이 받는 피해가 {FORMATION_DAMAGE_REDUCTION}% 줄어요.</p>
           </div>
         ) : !activeTile ? (
-          <div className="battle-poly-grid--bottom">
-            {tiles.map((tile) => {
-              const st = CLASS_STATS[tile.unitClass];
-              const verts = regularPolyVertices(tile.sides, 24, 24, 17, tile.unitClass === 'artillery');
-              const ptsStr = verts.map((v) => `${v.x.toFixed(1)},${v.y.toFixed(1)}`).join(' ');
-              return (
-                <button
-                  key={tile.id}
-                  type="button"
-                  disabled={tile.cleared}
-                  data-kind={tile.kind}
-                  data-unit={tile.unitClass}
-                  onClick={() => openPolygonTile(tile)}
-                  className={`battle-poly-card battle-poly-card--sm rm-tile--${tile.theme} ${tile.cleared ? 'is-cleared' : ''}`}
-                >
-                  {!tile.cleared && (
-                    <>
-                      <span className="rm-tile-gloss" />
-                      {tile.kind === 'shape' || tile.kind === 'fan' ? (
-                        <GameIcon name={tile.unitClass} size={42} />
-                      ) : tile.kind === 'quiz' ? (
-                        <GameIcon name="scroll" size={34} />
-                      ) : (
-                        <svg viewBox="0 0 48 48" className="battle-poly-svg--sm" aria-hidden="true">
-                          <polygon points={ptsStr} fill="rgba(255,255,255,0.22)" stroke="#ffffff" strokeWidth="3" strokeLinejoin="round" />
-                        </svg>
-                      )}
-                      <div className="battle-poly-meta">
-                        <span className="battle-poly-name">{tile.name}</span>
-                        <span className="battle-poly-summon">
-                          <GameIcon name={tile.unitClass} size={15} /> {st.label} +{tile.summonCount}
-                          <span className="battle-card-speed">· {st.speedLabel}</span>
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </button>
-              );
-            })}
+          selectedSlot && <div className="battle-recruit-wait" role="status">
+            <strong>{CLASS_STATS[selectedSlot.question.unitClass].label} 다음 문제까지 {secondsRemaining(selectedSlot, recruitClock)}초</strong>
+            <span>기다리는 동안 다른 병종을 출병시킬 수 있어요.</span>
           </div>
         ) : activeTile.kind === 'shape' ? (
           <div className="battle-quiz-pad battle-shape-pad">
@@ -2831,9 +2833,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               <span className="battle-quiz-unit">
                 <GameIcon name={activeTile.unitClass} size={18} /> 검병 +{activeTile.summonCount}
               </span>
-              <button type="button" className="battle-back-btn" onClick={() => setActiveTileId(null)}>
-                ← 다른 카드 고르기
-              </button>
             </div>
             <div className="battle-shape-options">
               {activeTile.options?.map((sides, index) => (
@@ -2881,17 +2880,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
                 >
                   지우기
                 </button>
-                <button
-                  type="button"
-                  className="battle-back-btn"
-                  onClick={() => {
-                    sound.playClick();
-                    setActiveTileId(null);
-                    setQuizPicked([]);
-                  }}
-                >
-                  ← 다른 카드 고르기
-                </button>
               </div>
             </div>
             <div className="battle-quiz-tiles">
@@ -2919,19 +2907,6 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
               <p>{activeTile.anchor !== undefined
                 ? `빨간 ${activeTile.anchor + 1}번 꼭짓점에서 그을 수 있는 대각선을 모두 그으세요.`
                 : '이웃하지 않은 두 꼭짓점을 이어 대각선을 모두 그으세요!'}</p>
-              <button
-                type="button"
-                className="battle-back-btn"
-                onClick={() => {
-                  sound.playClick();
-                  setActiveTileId(null);
-                  setDrawnEdges([]);
-                  setSelectedVertex(null);
-                  setDragPos(null);
-                }}
-              >
-                ← 다른 도형 고르기
-              </button>
             </div>
 
             <svg
@@ -2994,6 +2969,7 @@ export const RoyalArmyBattle: React.FC<RoyalArmyBattleProps> = ({ onComplete, on
             </svg>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { CLASS_STATS, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget, GUARD_DAMAGE } from '../src/game/battleRules.ts';
-import { createBattleTiles, diagonalError, edgeKey } from '../src/game/battleCards.ts';
+import { CLASS_STATS, formationCoverMultiplier, getCounterMultiplier, FIELD_W, isBow, createGuards, guardTarget, GUARD_DAMAGE } from '../src/game/battleRules.ts';
+import { createRecruitQuestion, diagonalError, edgeKey } from '../src/game/battleCards.ts';
 import { guardPost } from '../src/game/castleGate.ts';
 import { SOLO_OPENING, soloDifficulty, soloReinforcements, soloMarchSpeed } from '../src/game/soloBattle.ts';
 
@@ -80,37 +80,63 @@ for (const team of ['ally', 'enemy']) {
 }
 console.log('PASS 성벽마다 수비 궁병 3명, 피아·사거리·성벽 붕괴 판정');
 
-const bonus = new Set();
-for (let batch = 0; batch < 120; batch++) {
-  const cards = createBattleTiles(batch);
-  assert.equal(cards.length, 8);
-  assert.equal(new Set(cards.map(c => c.id)).size, 8);
-  assert.equal(new Set(cards.map(c => c.unitClass)).size, 6);
-  assert.equal(new Set(cards.map(c => c.kind)).size, 4);
-  const quizzes = cards.filter(c => c.kind === 'quiz');
-  assert.equal(new Set(quizzes.map(c => c.quiz.prompt)).size, 2);
-  for (const c of quizzes) {
-    bonus.add(c.unitClass);
-    assert.ok(c.quiz.answer.every(token => c.quiz.choices.includes(token)));
+assert.deepEqual(Object.fromEntries(units.map(type => [type, CLASS_STATS[type].recruitCooldown])), {
+  spearman: 8, archer: 10, cavalry: 19, swordsman: 7, longbow: 12, artillery: 18,
+});
+assert.equal(CLASS_STATS.cavalry.maxHp, 21);
+assert.equal(createRecruitQuestion('cavalry').summonCount, 4);
+for (const team of ['ally', 'enemy']) {
+  for (const unitClass of ['archer', 'longbow', 'artillery']) {
+    const ranged = { team, unitClass, x: 1000, y: 220, dying: false };
+    const frontX = ranged.x + (team === 'ally' ? 130 : -130);
+    const front = { ...ranged, unitClass: 'spearman', x: frontX };
+    assert.equal(formationCoverMultiplier(ranged, [ranged, { ...ranged, x: frontX }]), 1);
+    assert.equal(formationCoverMultiplier(ranged, [ranged, front]), 0.8);
+    assert.equal(formationCoverMultiplier(ranged, [ranged, front, { ...front, unitClass: 'swordsman' }]), 0.8);
+    assert.equal(formationCoverMultiplier(ranged, [ranged, { ...front, x: 2000 - frontX }]), 1);
+    assert.equal(formationCoverMultiplier(ranged, [ranged, { ...front, y: 279 }]), 1);
+    assert.equal(formationCoverMultiplier(ranged, [ranged, { ...front, dying: true }]), 1);
   }
-  const shape = cards.find(c => c.kind === 'shape');
-  assert.equal(new Set(shape.options).size, 4);
-  assert.ok(shape.options.includes(shape.sides));
-  const fan = cards.find(c => c.kind === 'fan');
-  const a = fan.anchor;
-  assert.ok(a >= 0 && a < fan.sides);
-  const edges = [];
-  for (let i = 0; i < fan.sides; i++) {
-    for (let j = i + 1; j < fan.sides; j++) {
-      const valid = (a === i || a === j) && j - i > 1 && j - i !== fan.sides - 1;
-      assert.equal(!diagonalError(fan, i, j, []), valid);
-      if (valid) {
-        edges.push(edgeKey(i, j));
-        assert.ok(diagonalError(fan, j, i, edges));
+}
+for (let i = 0; i < 30; i++) {
+  const mixed = soloReinforcements(['swordsman', 'archer', 'artillery'].map(unitClass => ({team: 'ally', unitClass, dying: false})), 3);
+  assert.equal(new Set(mixed).size, 3);
+  assert.ok(mixed.some(type => ['swordsman', 'spearman', 'cavalry'].includes(type)));
+  assert.ok(mixed.some(type => ['archer', 'longbow', 'artillery'].includes(type)));
+}
+console.log('PASS 병종별 출병 대기시간, 같은 수의 단일·혼합 편성 피해량, 혼합 증원');
+
+for (const unit of units) {
+  const questions = Array.from({ length: 36 }, (_, generation) => createRecruitQuestion(unit, generation));
+  assert.equal(new Set(questions.map(question => question.id)).size, questions.length);
+  assert.equal(new Set(questions.map(question => question.summonCount)).size, 1);
+  assert.equal(new Set(questions.filter(question => question.quiz).map(question => question.quiz.prompt)).size, 12);
+
+  for (const question of questions) {
+    assert.equal(question.unitClass, unit);
+    if (question.kind === 'quiz') {
+      assert.ok(question.quiz.answer.every(token => question.quiz.choices.includes(token)));
+      continue;
+    }
+    if (question.kind === 'shape') {
+      assert.equal(new Set(question.options).size, 4);
+      assert.ok(question.options.includes(question.sides));
+      continue;
+    }
+    const { anchor, sides } = question;
+    if (question.kind === 'fan') assert.ok(anchor >= 0 && anchor < sides);
+    const edges = [];
+    for (let a = 0; a < sides; a++) {
+      for (let b = a + 1; b < sides; b++) {
+        const valid = (anchor === undefined || a === anchor || b === anchor) && b - a > 1 && b - a !== sides - 1;
+        assert.equal(!diagonalError(question, a, b, []), valid);
+        if (valid) {
+          edges.push(edgeKey(a, b));
+          assert.ok(diagonalError(question, b, a, edges));
+        }
       }
     }
+    assert.equal(edges.length, question.diagonalsTotal);
   }
-  assert.equal(edges.length, fan.diagonalsTotal);
 }
-assert.equal(bonus.size, 6);
-console.log('PASS 120묶음의 소환 카드, 지정점과 역순 중복 판정');
+console.log('PASS 여섯 병종별 36개 연속 문제, 단답 보기와 대각선 판정');

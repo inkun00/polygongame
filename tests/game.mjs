@@ -88,18 +88,28 @@ try {
   console.log('PASS 회전, 배치 취소, 순위표 일시 정지와 재개');
 
   const guest = await ctx.newPage();
+  const recruit = (tab, unit) => tab.locator(`.battle-recruit-btn[data-unit="${unit}"]`);
+  const battleScore = tab => tab.locator('.battle-top-bar .mine-mission-count');
+  const cooling = (tab, unit) => recruit(tab, unit).and(tab.locator('.is-cooling'));
+  const ready = (tab, unit) => recruit(tab, unit).and(tab.locator(':not(.is-cooling)'));
   const chooseShape = async (tab, correct) => {
-    await tab.locator('[data-kind=shape]').click();
+    await recruit(tab, 'swordsman').tap();
     const prompt = await tab.locator('.battle-quiz-prompt').innerText();
     const value = Number(prompt.match(/\d+/g).at(-1));
     const sides = prompt.includes('둘레') ? value / 2 : prompt.includes('대각선') ? value + 3 : value;
     const options = tab.locator('.battle-shape-options button');
     const counts = await options.locator('polygon').evaluateAll(nodes => nodes.map(el => el.points.length));
     await options.nth(counts.findIndex(count => (count === sides) === correct)).tap();
-    await tab.locator('[data-kind=shape]:disabled').waitFor();
+    if (correct) {
+      await cooling(tab, 'swordsman').waitFor();
+    } else {
+      assert.equal(await tab.locator('.battle-quiz-prompt').innerText(), prompt);
+      await ready(tab, 'swordsman').waitFor();
+    }
+    return prompt;
   };
   const solveFan = async tab => {
-    await tab.locator('[data-kind=fan]').tap();
+    await recruit(tab, 'longbow').tap();
     const prompt = await tab.locator('.battle-draw-left-info p').innerText();
     const anchor = Number(prompt.match(/\d+/)[0]) - 1;
     const dots = tab.locator('.battle-draw-svg--bottom g');
@@ -108,11 +118,15 @@ try {
     await tap(1);
     await tap(3);
     assert.equal(await tab.locator('.battle-draw-svg--bottom line').count(), 0);
-    for (let i = 2; i <= n - 2; i++) {
+    await tap(2);
+    await tap(0);
+    await recruit(tab, 'longbow').tap();
+    assert.equal(await tab.locator('.battle-draw-svg--bottom line').count(), 1);
+    for (let i = 3; i <= n - 2; i++) {
       await tap(i);
       await tap(0);
     }
-    await tab.locator('[data-kind=fan]:disabled').waitFor();
+    await cooling(tab, 'longbow').waitFor();
   };
   const checkKings = async (tab, label) => {
     const field = tab.locator('.battle-h-viewport');
@@ -159,32 +173,53 @@ try {
   for (const p of [page, guest]) await p.locator('.battle-horiz-root').waitFor();
   for (const p of [page, guest]) {
     assert.match(await p.locator('.battle-stat-enemy').innerText(), /게스트 3명 · 성벽 160/);
+    assert.equal(await p.locator('.battle-recruit-btn').count(), 6);
   }
   for (const p of [page, guest]) await checkKings(p, '게스트 요새의 오크 왕');
   assert.equal(await balance(),3);
   await chooseShape(page, true);
   await solveFan(guest);
   await page.locator('.battle-summon-banner').filter({hasText: '장궁병 +3'}).waitFor();
-  await guest.locator('.battle-top-bar .mine-mission-count').getByText('105').waitFor();
+  await battleScore(guest).getByText('105').waitFor();
   await home(guest);
   await page.getByText(/대결이 종료됐어요/).waitFor();
   await page.locator('.battle-lobby-opt.is-solo').click();
-  await page.locator('.battle-poly-grid--bottom').waitFor();
+  const recruits = page.locator('.battle-recruit-btn');
+  await recruits.first().waitFor();
   assert.match(await page.locator('.battle-stat-enemy').innerText(), /적군 57명 · 성벽 120/);
   await page.setViewportSize({ width: 320, height: 568 });
   await checkKings(page, '적군 요새의 오크 왕');
+  assert.deepEqual(await recruits.evaluateAll(nodes => nodes.map(node => node.dataset.unit).sort()),
+    ['archer', 'artillery', 'cavalry', 'longbow', 'spearman', 'swordsman']);
+  assert.equal(await page.locator('.battle-recruit-btn.is-cooling').count(), 0);
+  assert.ok(await recruits.evaluateAll(nodes => nodes.every(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.left >= -1 && rect.right <= innerWidth + 1;
+  })), '320px 화면에서 병종 버튼이 가로로 잘림');
   const guide = page.locator('.battle-counter-pill');
   await guide.tap();
   assert.equal(await page.locator('.battle-unit-row').count(), 6);
   assert.match(await page.locator('.battle-unit-guide').innerText(), /사거리 336/);
   await guide.tap();
-  await page.locator('[data-kind=shape]').tap();
-  await page.locator('.battle-back-btn').tap();
-  await chooseShape(page, false);
-  assert.equal((await page.locator('.battle-top-bar .mine-mission-count').innerText()).trim(), '0');
+  const originalPrompt = await chooseShape(page, false);
+  assert.equal((await battleScore(page).innerText()).trim(), '0');
   await solveFan(page);
   await page.locator('.battle-summon-banner').filter({hasText: '장궁병 +3'}).waitFor();
-  console.log('PASS 3640px 전장, 상성표, 도형 선택·취소·오답, 지정점 터치와 게스트 소환');
+  assert.equal(await chooseShape(page, true), originalPrompt);
+  assert.equal(await recruit(page, 'swordsman').getAttribute('aria-pressed'), 'true');
+  assert.equal(await recruits.count(), 6);
+  await cooling(page, 'longbow').waitFor();
+  await page.locator('.battle-recruit-wait').waitFor();
+  await ready(page, 'swordsman').waitFor({ timeout: 15000 });
+  assert.equal(await recruit(page, 'swordsman').getAttribute('aria-pressed'), 'true');
+  const nextPrompt = page.locator('.battle-quiz-prompt');
+  await nextPrompt.waitFor();
+  assert.notEqual(await nextPrompt.innerText(), originalPrompt);
+  const secondPrompt = await nextPrompt.innerText();
+  await ready(page, 'longbow').waitFor({ timeout: 18000 });
+  assert.equal(await recruit(page, 'swordsman').getAttribute('aria-pressed'), 'true');
+  assert.equal(await nextPrompt.innerText(), secondPrompt);
+  console.log('PASS 3640px 전장, 320px 여섯 병종, 오답 복구, 게스트 출병, 병종별 쿨타임과 자동 문제 갱신');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await balance(),2);
   await home(page);

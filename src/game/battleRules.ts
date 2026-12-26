@@ -17,6 +17,8 @@ export const CLASS_STATS: Record<
     range: number;
     cdAlly: number;
     cdEnemy: number;
+    recruitCooldown: number;
+    formationRole: string;
     windup: number;
     baseDmg: number;
     drawSize: number;
@@ -33,6 +35,8 @@ export const CLASS_STATS: Record<
     range: 48,
     cdAlly: 1.2,
     cdEnemy: 1.45,
+    recruitCooldown: 8,
+    formationRole: '기병을 막고 뒤의 원거리 병력을 엄호해요.',
     windup: 0.28,
     baseDmg: 1.5,
     drawSize: 58,
@@ -48,6 +52,8 @@ export const CLASS_STATS: Record<
     range: 215,
     cdAlly: 1.35,
     cdEnemy: 1.65,
+    recruitCooldown: 10,
+    formationRole: '창병과 검병을 멀리서 공격해요.',
     windup: 0.34,
     baseDmg: 1.4,
     drawSize: 56,
@@ -58,11 +64,13 @@ export const CLASS_STATS: Record<
     label: '기병',
     icon: '🐎',
     speedLabel: '이속 최속',
-    maxHp: 24,
+    maxHp: 21,
     allySpeed: 112,
     range: 50,
     cdAlly: 1.15,
     cdEnemy: 1.4,
+    recruitCooldown: 19,
+    formationRole: '빠르게 접근해 적의 원거리 병력을 쓰러뜨려요.',
     windup: 0.24,
     baseDmg: 1.8,
     drawSize: 68,
@@ -78,6 +86,8 @@ export const CLASS_STATS: Record<
     range: 38,
     cdAlly: 1,
     cdEnemy: 1.25,
+    recruitCooldown: 7,
+    formationRole: '빠르게 출병해 전선을 메우고 뒤의 원거리 병력을 엄호해요.',
     windup: 0.2,
     baseDmg: 1.6,
     drawSize: 58,
@@ -93,6 +103,8 @@ export const CLASS_STATS: Record<
     range: 355,
     cdAlly: 2.1,
     cdEnemy: 2.5,
+    recruitCooldown: 12,
+    formationRole: '가장 먼 거리에서 적 궁병을 견제해요.',
     windup: 0.48,
     baseDmg: 2.1,
     drawSize: 60,
@@ -108,6 +120,8 @@ export const CLASS_STATS: Record<
     range: 336,
     cdAlly: 4.56,
     cdEnemy: 5.04,
+    recruitCooldown: 18,
+    formationRole: '모여 있는 적과 성벽에 강해요. 가까운 적은 전열이 막아 줘야 해요.',
     windup: 0.55,
     baseDmg: 2.6,
     drawSize: 68,
@@ -122,6 +136,29 @@ export function getCounterMultiplier(attacker: UnitClass, defender: UnitClass): 
 }
 
 type Team = 'ally' | 'enemy';
+
+interface FormationUnit {
+  team: Team;
+  unitClass: UnitClass;
+  x: number;
+  y: number;
+  dying: boolean;
+}
+
+const COVER_FORWARD_RANGE = 320;
+const COVER_LANE_RANGE = 58;
+export const FORMATION_DAMAGE_REDUCTION = 20;
+
+export function formationCoverMultiplier(target: FormationUnit, troops: readonly FormationUnit[]): number {
+  if (!isBow(target.unitClass) && target.unitClass !== 'artillery') return 1;
+  const forward = target.team === 'ally' ? 1 : -1;
+  const covered = troops.some(unit => {
+    if (unit.dying || unit.team !== target.team || (unit.unitClass !== 'spearman' && unit.unitClass !== 'swordsman')) return false;
+    const relativeX = (unit.x - target.x) * forward;
+    return relativeX > 0 && relativeX <= COVER_FORWARD_RANGE && Math.abs(unit.y - target.y) <= COVER_LANE_RANGE;
+  });
+  return covered ? (100 - FORMATION_DAMAGE_REDUCTION) / 100 : 1;
+}
 
 // Guards share the wall's health. They never join the marching army.
 export const GUARD_DAMAGE = CLASS_STATS.archer.baseDmg * 2;

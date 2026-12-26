@@ -34,8 +34,8 @@ const support: UnitClass[] = ['archer', 'longbow', 'artillery'];
 const roster = [...frontline, ...support];
 const pick = (pool: UnitClass[]) => pool[Math.floor(Math.random() * pool.length)];
 
-// Keep the group varied. Only one slot deliberately counters the player's
-// most common surviving class, using the same bonuses shown in the guide.
+// Keep reserves varied. One slot responds to a single class making up a
+// majority of the active royal army.
 export function soloReinforcements(
   troops: ReadonlyArray<{ team: 'ally' | 'enemy'; unitClass: UnitClass; dying: boolean }>,
   count: number
@@ -43,8 +43,10 @@ export function soloReinforcements(
   const totals = new Map<UnitClass, number>();
   let dominant: UnitClass | undefined;
   let largest = 0;
+  let active = 0;
   for (const unit of troops) {
     if (unit.team !== 'ally' || unit.dying) continue;
+    active++;
     const total = (totals.get(unit.unitClass) ?? 0) + 1;
     totals.set(unit.unitClass, total);
     if (total > largest) {
@@ -52,7 +54,16 @@ export function soloReinforcements(
       dominant = unit.unitClass;
     }
   }
-  const counters = roster.filter(type => dominant && CLASS_STATS[type].strongVs.includes(dominant));
+  const counters = dominant && largest > active / 2
+    ? roster.filter(type => CLASS_STATS[type].strongVs.includes(dominant))
+    : [];
   const pools = [counters.length ? counters : roster, frontline, support, roster];
-  return Array.from({ length: count }, (_, i) => pick(pools[i] ?? roster));
+  const used = new Set<UnitClass>();
+  return Array.from({ length: count }, (_, i) => {
+    const pool = pools[i] ?? roster;
+    const available = pool.filter(type => !used.has(type));
+    const type = pick(available.length ? available : pool);
+    used.add(type);
+    return type;
+  });
 }
